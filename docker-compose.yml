@@ -1,0 +1,16 @@
+services:
+  postgres:
+    image: postgres:18
+    container_name: flowmind_postgres
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: flowmind_user
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: flowmind_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql
+
+volumes:
+  pgdata:
