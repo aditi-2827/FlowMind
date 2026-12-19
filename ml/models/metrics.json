@@ -1,0 +1,48 @@
+{
+  "test_size": 974,
+  "accuracy": 0.6971252566735113,
+  "macro_f1": 0.696483351569443,
+  "weighted_f1": 0.6964900079878921,
+  "per_class": {
+    "Basic": {
+      "precision": 0.75,
+      "recall": 0.6388888888888888,
+      "f1-score": 0.69,
+      "support": 324.0
+    },
+    "Moderate": {
+      "precision": 0.6286549707602339,
+      "recall": 0.6615384615384615,
+      "f1-score": 0.6446776611694153,
+      "support": 325.0
+    },
+    "Critical": {
+      "precision": 0.7219101123595506,
+      "recall": 0.7907692307692308,
+      "f1-score": 0.7547723935389133,
+      "support": 325.0
+    }
+  },
+  "label_order": [
+    "Basic",
+    "Moderate",
+    "Critical"
+  ],
+  "confusion_matrix": [
+    [
+      207,
+      75,
+      42
+    ],
+    [
+      53,
+      215,
+      57
+    ],
+    [
+      16,
+      52,
+      257
+    ]
+  ]
+}

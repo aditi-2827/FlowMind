@@ -1,0 +1,158 @@
+{
+  "Basic": [
+    {
+      "field": "description",
+      "term": "149",
+      "mean_coefficient": 1.3922590205575718
+    },
+    {
+      "field": "title",
+      "term": "icon",
+      "mean_coefficient": 1.2382902359384436
+    },
+    {
+      "field": "title",
+      "term": "js",
+      "mean_coefficient": 1.1085061050521152
+    },
+    {
+      "field": "description",
+      "term": "148",
+      "mean_coefficient": 1.0768987101147984
+    },
+    {
+      "field": "description",
+      "term": "test",
+      "mean_coefficient": 1.0036328360915736
+    },
+    {
+      "field": "title",
+      "term": "about",
+      "mean_coefficient": 0.88927595560998
+    },
+    {
+      "field": "title",
+      "term": "test",
+      "mean_coefficient": 0.8890968535699668
+    },
+    {
+      "field": "description",
+      "term": "150",
+      "mean_coefficient": 0.8679773182811452
+    },
+    {
+      "field": "title",
+      "term": "button is",
+      "mean_coefficient": 0.8354814899973381
+    },
+    {
+      "field": "description",
+      "term": "log",
+      "mean_coefficient": 0.7936036885569149
+    }
+  ],
+  "Moderate": [
+    {
+      "field": "description",
+      "term": "nova",
+      "mean_coefficient": 1.7012986716618432
+    },
+    {
+      "field": "description",
+      "term": "152",
+      "mean_coefficient": 1.5238353972439143
+    },
+    {
+      "field": "description",
+      "term": "157",
+      "mean_coefficient": 1.3972427032014052
+    },
+    {
+      "field": "description",
+      "term": "153",
+      "mean_coefficient": 1.2020745977760052
+    },
+    {
+      "field": "description",
+      "term": "155",
+      "mean_coefficient": 1.1282981156574445
+    },
+    {
+      "field": "title",
+      "term": "nova",
+      "mean_coefficient": 1.0323784717604902
+    },
+    {
+      "field": "title",
+      "term": "default",
+      "mean_coefficient": 0.9945287357727676
+    },
+    {
+      "field": "title",
+      "term": "android",
+      "mean_coefficient": 0.9859518382622158
+    },
+    {
+      "field": "title",
+      "term": "checkbox",
+      "mean_coefficient": 0.9831215025988265
+    },
+    {
+      "field": "description",
+      "term": "160",
+      "mean_coefficient": 0.9647943558000647
+    }
+  ],
+  "Critical": [
+    {
+      "field": "title",
+      "term": "proton",
+      "mean_coefficient": 1.1361332989431727
+    },
+    {
+      "field": "title",
+      "term": "cannot",
+      "mean_coefficient": 0.9029105295895792
+    },
+    {
+      "field": "title",
+      "term": "experiment",
+      "mean_coefficient": 0.8573788184732587
+    },
+    {
+      "field": "description",
+      "term": "users",
+      "mean_coefficient": 0.8558913490188149
+    },
+    {
+      "field": "description",
+      "term": "seeing",
+      "mean_coefficient": 0.8480113602111494
+    },
+    {
+      "field": "description",
+      "term": "windows 10",
+      "mean_coefficient": 0.8477614441632353
+    },
+    {
+      "field": "category",
+      "term": "remote settings client",
+      "mean_coefficient": 0.8039593962380509
+    },
+    {
+      "field": "title",
+      "term": "recommended location",
+      "mean_coefficient": 0.795512234248646
+    },
+    {
+      "field": "description",
+      "term": "143",
+      "mean_coefficient": 0.7532106386819576
+    },
+    {
+      "field": "title",
+      "term": "unable",
+      "mean_coefficient": 0.7310119002811168
+    }
+  ]
+}
