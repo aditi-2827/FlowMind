@@ -1,0 +1,86 @@
+{
+  "longest": [
+    {
+      "term": "jcr",
+      "coefficient": 4.071142886466485
+    },
+    {
+      "term": "bpel",
+      "coefficient": 2.9636464325507137
+    },
+    {
+      "term": "mxnet",
+      "coefficient": 2.4627987399987994
+    },
+    {
+      "term": "it necessary",
+      "coefficient": 2.450410489828105
+    },
+    {
+      "term": "jboss",
+      "coefficient": 2.4363921740637826
+    },
+    {
+      "term": "slider",
+      "coefficient": 2.3723730561027327
+    },
+    {
+      "term": "flink runner",
+      "coefficient": 2.285939828715451
+    },
+    {
+      "term": "pluggable",
+      "coefficient": 2.184422424089096
+    },
+    {
+      "term": "adapters",
+      "coefficient": 2.1375066248656123
+    },
+    {
+      "term": "fuse",
+      "coefficient": 2.081760082218469
+    }
+  ],
+  "shortest": [
+    {
+      "term": "ignite",
+      "coefficient": -3.0635304507255943
+    },
+    {
+      "term": "mvcc",
+      "coefficient": -2.357631649360302
+    },
+    {
+      "term": "flink",
+      "coefficient": -2.207304365724656
+    },
+    {
+      "term": "daffodil",
+      "coefficient": -2.0552279970563534
+    },
+    {
+      "term": "pom xml",
+      "coefficient": -2.0300833332492965
+    },
+    {
+      "term": "accounts",
+      "coefficient": -2.0094977036518533
+    },
+    {
+      "term": "sling",
+      "coefficient": -1.9058913287342774
+    },
+    {
+      "term": "enables",
+      "coefficient": -1.8884843273212932
+    },
+    {
+      "term": "new code",
+      "coefficient": -1.857859791977429
+    },
+    {
+      "term": "define the",
+      "coefficient": -1.8312820878936176
+    }
+  ]
+}

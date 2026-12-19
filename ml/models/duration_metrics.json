@@ -1,0 +1,35 @@
+{
+  "model_sha256": "6db316625c604382296f62eb74d0326ee746c6387b66b70f36fbc025d78db29e",
+  "units": "minutes",
+  "test_count": 3907,
+  "ridge": {
+    "MAE": 222.02785167979596,
+    "MedAE": 48.252332297482305,
+    "RMSE": 1068.5390923286807,
+    "log1p_R2": 0.24579511035913393
+  },
+  "training_median": 60.0,
+  "dummy": {
+    "MAE": 237.37036089070898,
+    "MedAE": 40.0,
+    "RMSE": 1097.1701594753213
+  },
+  "improvement_percent": {
+    "MAE": 6.463531989984665,
+    "MedAE": -20.63083074370576
+  },
+  "human_benchmark": {
+    "criterion": "finite Estimate minutes > 0",
+    "count": 737,
+    "human": {
+      "MAE": 527.9104477611941,
+      "MedAE": 60.0,
+      "RMSE": 2169.364316722824
+    },
+    "ridge": {
+      "MAE": 547.9707768308238,
+      "MedAE": 117.23417402491033,
+      "RMSE": 1685.7935659245059
+    }
+  }
+}
