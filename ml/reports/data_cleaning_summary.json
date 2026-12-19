@@ -1,0 +1,412 @@
+{
+  "rows_loaded": 4950,
+  "source_severity": {
+    "S1": 48,
+    "S2": 1602,
+    "S3": 1650,
+    "S4": 1650
+  },
+  "before": {
+    "Critical": 1650,
+    "Moderate": 1650,
+    "Basic": 1650
+  },
+  "dropped_by_first_reason": {
+    "duplicate_source_id": 0,
+    "missing_tier": 0,
+    "missing_title": 0,
+    "missing_description": 58,
+    "missing_category": 0,
+    "conflicting_label": 0,
+    "exact_duplicate": 14,
+    "case_duplicate": 0
+  },
+  "rows_dropped": 72,
+  "final_rows": 4878,
+  "after": {
+    "Critical": 1625,
+    "Moderate": 1633,
+    "Basic": 1620
+  },
+  "largest_to_smallest": 1.008,
+  "near_duplicate_pairs_for_grouped_split_review": 33,
+  "rows_with_annotation_pattern_before_deduplication": 60,
+  "retained_creation_ranges_utc": {
+    "Critical": [
+      "2021-02-12T13:38:21Z",
+      "2026-12-15T16:54:18Z"
+    ],
+    "Moderate": [
+      "2026-04-23T20:12:57Z",
+      "2026-12-18T20:07:50Z"
+    ],
+    "Basic": [
+      "2025-11-23T18:19:14Z",
+      "2026-12-18T23:30:02Z"
+    ]
+  },
+  "mapping": {
+    "S1": "Critical",
+    "S2": "Critical",
+    "S3": "Moderate",
+    "S4": "Basic"
+  },
+  "source": "https://bugzilla.mozilla.org/rest/bug",
+  "fetch_started_utc": "2026-12-19T07:35:27.717455+00:00",
+  "fetch_finished_utc": "2026-12-19T07:36:23.153466+00:00",
+  "sampling": "Newest public Firefox defects by descending bug ID separately per tier. S1 and S2 share the Critical quota. Equal quotas change natural prevalence and cover different dates. No synthetic rows or replication.",
+  "requested_per_tier": {
+    "Critical": 1650,
+    "Moderate": 1650,
+    "Basic": 1650
+  },
+  "description_source": "Bugzilla description (Comment 0 only). Summary and component are tracker values at fetch time and may have been edited.",
+  "near_duplicate_rule": "Title and description word-set Jaccard >= 0.85. Retained for review. Group connected pairs before splitting.",
+  "raw_sha256": "7db5a4b88609d1d06c1809973c31f4d54f9c357a7c7f5f5fb605b13134583e69",
+  "tasks_sha256": "82be42c3f0551461112ee073c015e3cec648bbb1a77828530ec14acbf7c6074c",
+  "queries": [
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=0&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 0,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:30.265595+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:32.346380+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:34.551064+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=750&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 750,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:37.024880+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=1000&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1000,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:39.383747+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=250&offset=1250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:41.772426+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S1&severity=S2&order=bug_id+DESC&limit=150&offset=1500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S1",
+          "S2"
+        ],
+        "order": "bug_id DESC",
+        "limit": 150,
+        "offset": 1500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 150,
+      "fetched_utc": "2026-12-19T07:35:44.065583+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=0&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 0,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:46.424150+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:48.722524+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:51.204349+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=750&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 750,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:53.761324+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=1000&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1000,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:56.313295+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=250&offset=1250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:35:59.147845+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S3&order=bug_id+DESC&limit=150&offset=1500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S3"
+        ],
+        "order": "bug_id DESC",
+        "limit": 150,
+        "offset": 1500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 150,
+      "fetched_utc": "2026-12-19T07:36:01.678674+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=0&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 0,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:04.579917+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:07.601845+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:10.504338+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=750&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 750,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:13.786058+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=1000&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1000,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:16.529574+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=250&offset=1250&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 250,
+        "offset": 1250,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 250,
+      "fetched_utc": "2026-12-19T07:36:20.736337+00:00"
+    },
+    {
+      "url": "https://bugzilla.mozilla.org/rest/bug?product=Firefox&type=defect&severity=S4&order=bug_id+DESC&limit=150&offset=1500&include_fields=id%2Csummary%2Cdescription%2Ccomponent%2Cseverity%2Ccreation_time",
+      "params": {
+        "product": "Firefox",
+        "type": "defect",
+        "severity": [
+          "S4"
+        ],
+        "order": "bug_id DESC",
+        "limit": 150,
+        "offset": 1500,
+        "include_fields": "id,summary,description,component,severity,creation_time"
+      },
+      "received": 150,
+      "fetched_utc": "2026-12-19T07:36:23.153466+00:00"
+    }
+  ]
+}
