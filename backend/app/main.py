@@ -5,10 +5,12 @@ from sqlalchemy.orm import Session
 from .database import Base, engine, get_db
 from .models import Employee, AuditLog
 from .auth import hash_password, verify_password, create_access_token, get_current_employee
+from .routers.tasks import router as tasks_router
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="FlowMind API", version="0.1.0")
+app.include_router(tasks_router)
 
 class SignupRequest(BaseModel):
     username: str

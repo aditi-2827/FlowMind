@@ -1,0 +1,20 @@
+from typing import Annotated, Literal
+
+from pydantic import BaseModel, Field, StringConstraints
+
+
+Tier = Literal["Basic", "Moderate", "Critical"]
+TaskText = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
+Probability = Annotated[float, Field(ge=0.0, le=1.0)]
+
+
+class TaskClassifyRequest(BaseModel):
+    title: TaskText
+    description: TaskText
+    category: TaskText
+
+
+class TaskClassifyResponse(BaseModel):
+    predicted_tier: Tier
+    confidence: Probability
+    probabilities: dict[Tier, Probability] = Field(min_length=3, max_length=3)
