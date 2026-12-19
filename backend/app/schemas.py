@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
 
 
 Tier = Literal["Basic", "Moderate", "Critical"]
@@ -18,3 +18,15 @@ class TaskClassifyResponse(BaseModel):
     predicted_tier: Tier
     confidence: Probability
     probabilities: dict[Tier, Probability] = Field(min_length=3, max_length=3)
+
+
+class TaskDurationRequest(BaseModel):
+    title: TaskText
+    description: TaskText
+
+
+class TaskDurationResponse(BaseModel):
+    estimated_minutes: float = Field(gt=0, allow_inf_nan=False)
+    estimated_hours: float = Field(ge=0, allow_inf_nan=False)
+    formatted_duration: str
+    suggested_deadline_utc: AwareDatetime
