@@ -1,0 +1,22 @@
+source_row,task_id,field,match,decision,context
+94,ACCUMULO-2827,description,time spent,review_context,or stack and noticed a decent amount of time spent in the HeapIterator specifically related to add/removal int
+897,ACCUMULO-4155,description,took me nearly 2 hours,quarantine,"ebsite currently on SVN... last time it took me nearly 2 hours to upload them), and takes up a lot of space (between 150MB"
+4859,ARROW-4564,description,resolved in,review_context,"` binary is not found. This seems to be resolved in more recent version, which will be addressed in [ARROW-4340"
+5103,ARROW-4988,description,resolved in,review_context,"s actually a regression in node v11.11, resolved in v11.12 see and Bump requirement up to 11.12"
+5797,BEAM-3042,title,time spent,review_context,Add tracking of bytes read / time spent when reading side inputs
+6622,BEAM-5612,description,resolved in,review_context,"uild time in PreCommit, which should be resolved in BEAM-6527."
+10345,EXOJCR-1185,title,time spent,review_context,Reduce the time spent in ParentNodeEvictionActionPolicy
+10613,EXOJCR-1703,description,spent 1d,quarantine,w code coverage of JCR project. Need to spent 1d for every sprint to write tests.
+13625,GTNPORTAL-3349,title,resolved in,review_context,Wildcard membership doesn't resolved in OrganizationPortlet and Group management
+13694,HDDS-1017,description,resolved in,review_context, months multiple performance issues are resolved in OM/SCM and datanode sides. To identify the remaining proble
+14623,INFRA-13757,title,time spent,review_context,Include worklog time spent in costs breakdown
+14623,INFRA-13757,description,logged time,review_context,Would be nice to have logged time spent also included.
+14634,INFRA-13883,description,time spent,review_context,"This is a ticket to track the time spent on the initial development of KIF, our new resource monitor"
+15101,INT-652,description,took me,review_context,"Trying the following configuration It took me a while to figure out that it was not my expression, but th"
+17962,MNG-950,description,resolved in,review_context,"dependencies of plugins (those resolved in ensurePluginContainerComplete), reports and extensions (See"
+18574,NETBEANS-1241,description,completed in,review_context,e incomplete. Probably this will not be completed in time for the November release. I propose we simply remove t
+19982,SJC-122,description,completed in,review_context,"Thanks to work completed in SJC-98, JavaConfig now sports a much more robust error-hand"
+21202,STORM-2718,description,took me,review_context,something wrong with my storm setup. It took me a while to figure it out that logviewer doesn't work that w
+21370,STORM-2981,description,resolved in,review_context,"Looks like the fix for (the fix is is resolved in 4.0.1, not 4.0.0. We should upgrade."
+21448,STORM-3099,description,Time spent,review_context,signment Change/HB too old/Heap Space # Time spent in each state # Time to Actually Kill worker (from identify
+21932,STS-941,description,resolved in,review_context,preferences. That issues has since been resolved in the latest version as I am able to install the Grails and G
