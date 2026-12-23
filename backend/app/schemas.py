@@ -1,6 +1,6 @@
 from typing import Annotated, Literal
 
-from pydantic import AwareDatetime, BaseModel, Field, StringConstraints
+from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
 
 Tier = Literal["Basic", "Moderate", "Critical"]
@@ -30,3 +30,22 @@ class TaskDurationResponse(BaseModel):
     estimated_hours: float = Field(ge=0, allow_inf_nan=False)
     formatted_duration: str
     suggested_deadline_utc: AwareDatetime
+
+
+class TaskCreateAssignRequest(BaseModel):
+    model_config = ConfigDict(str_strip_whitespace=True)
+
+    title: str = Field(min_length=3)
+    description: str = Field(min_length=5)
+    category: str = ""
+
+
+class AssignedEmployeeSummary(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    username: str
+    full_name: str
+    skill_tier: str
+    current_workload_minutes: int
+    daily_capacity_minutes: int
