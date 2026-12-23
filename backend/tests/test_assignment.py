@@ -79,3 +79,37 @@ def test_equal_scores_prefer_lower_workload_then_lower_id():
     team = [employee(1, "senior", load=120), winner, employee(3, "senior", load=60, capacity=240)]
     for order in permutations(team):
         assert select_best_employee(order, "Critical", 60)[0] is winner
+
+
+@pytest.mark.parametrize(
+    "team, reason_fragment",
+    [
+        ([employee(1, "senior", available=False)], "available"),
+        ([employee(1, "intermediate")], "skill"),
+        ([employee(1, "junior"), employee(2, "senior", load=450)], "capacity"),
+    ],
+    ids=["unavailable", "insufficient-skill", "insufficient-capacity"],
+)
+def test_escalation_explains_failed_constraint(team, reason_fragment):
+    winner, reason = select_best_employee(team, "Critical", 60)
+    assert winner is None
+    assert reason.startswith("Escalated")
+    assert reason_fragment in reason.lower()
+
+
+def test_invalid_tier_raises_value_error():
+    with pytest.raises(ValueError, match="Basic, Moderate or Critical"):
+        select_best_employee([employee(1, "senior")], "Urgent", 60)
+
+
+@pytest.mark.parametrize("minutes", [0, -1, float("nan")])
+def test_invalid_duration_raises_value_error(minutes):
+    with pytest.raises(ValueError, match="finite and positive"):
+        select_best_employee([employee(1, "senior")], "Basic", minutes)
+
+
+def test_selection_preserves_all_workloads():
+    team = [employee(1, "intermediate", load=80), employee(2, "senior", load=100)]
+    before = [person.current_workload_minutes for person in team]
+    assert select_best_employee(team, "Moderate", 45)[0] is team[0]
+    assert [person.current_workload_minutes for person in team] == before
