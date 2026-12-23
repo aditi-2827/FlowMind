@@ -81,7 +81,7 @@ def create_and_assign(
     current_employee: Employee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ) -> TaskCreateAssignResponse:
-    """Persist the task and workload change."""
+    """Persist the task, workload change and audit event before notifying n8n."""
     try:
         classification = classify_task(payload.title, payload.description, payload.category)
         estimate = estimate_task_duration(payload.title, payload.description)
@@ -117,6 +117,23 @@ def create_and_assign(
     if winner:
         winner.current_workload_minutes += int(round(estimate.estimated_minutes))
     db.add(task)
+    db.flush()
+    details = {
+        "task_id": task.id,
+        "title": task.title,
+        "predicted_tier": task.predicted_tier,
+        "estimated_minutes": task.estimated_minutes,
+        "assigned_employee_id": task.assigned_employee_id,
+        "assignment_reason": reason,
+    }
+    db.add(AuditLog(
+        event_type="TASK_ASSIGNED" if winner else "TASK_ESCALATED",
+        actor=current_employee.username,
+        details=json.dumps(details),
+    ))
     db.commit()
     db.refresh(task)
-    return TaskCreateAssignResponse(**_task_out(task).model_dump())
+
+    webhook_payload = build_task_webhook_payload(task, winner)
+    n8n_triggered = trigger_task_webhook(webhook_payload)
+    return TaskCreateAssignResponse(**_task_out(task).model_dump(), n8n_triggered=n8n_triggered)
