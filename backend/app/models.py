@@ -1,5 +1,5 @@
 from datetime import datetime, timezone
-from sqlalchemy import Column, Integer, String, DateTime
+from sqlalchemy import Boolean, Column, DateTime, Integer, String
 from .database import Base
 
 class Employee(Base):
@@ -12,6 +12,10 @@ class Employee(Base):
     skill_tier = Column(String, default="intermediate")
     daily_cognitive_load = Column(Integer, default=0)
     hashed_password = Column(String, nullable=False)
+    specializations = Column(String, default="", nullable=False)
+    daily_capacity_minutes = Column(Integer, default=480, nullable=False)
+    current_workload_minutes = Column(Integer, default=0, nullable=False)
+    is_available = Column(Boolean, default=True, nullable=False)
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
