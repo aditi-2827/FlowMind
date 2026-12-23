@@ -137,3 +137,18 @@ def create_and_assign(
     webhook_payload = build_task_webhook_payload(task, winner)
     n8n_triggered = trigger_task_webhook(webhook_payload)
     return TaskCreateAssignResponse(**_task_out(task).model_dump(), n8n_triggered=n8n_triggered)
+
+
+@router.get("", response_model=list[TaskOut])
+def list_tasks(
+    current_employee: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+) -> list[TaskOut]:
+    """List all tasks with their assigned employees, newest first."""
+    tasks = (
+        db.query(Task)
+        .options(joinedload(Task.assigned_employee))
+        .order_by(Task.created_at.desc())
+        .all()
+    )
+    return [_task_out(task) for task in tasks]
