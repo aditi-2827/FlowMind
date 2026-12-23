@@ -1,4 +1,5 @@
-from typing import Annotated, Literal
+from datetime import datetime
+from typing import Annotated, Literal, Optional
 
 from pydantic import AwareDatetime, BaseModel, ConfigDict, Field, StringConstraints
 
@@ -49,3 +50,24 @@ class AssignedEmployeeSummary(BaseModel):
     skill_tier: str
     current_workload_minutes: int
     daily_capacity_minutes: int
+
+
+class TaskOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    title: str
+    description: str
+    category: str
+    predicted_tier: str
+    classification_confidence: float
+    estimated_minutes: float
+    suggested_deadline_utc: datetime
+    status: str
+    assigned_employee: Optional[AssignedEmployeeSummary] = None
+    assignment_reason: str
+    created_at: datetime
+
+
+class TaskCreateAssignResponse(TaskOut):
+    n8n_triggered: bool = False
