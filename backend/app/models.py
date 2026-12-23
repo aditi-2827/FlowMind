@@ -1,5 +1,6 @@
 from datetime import datetime, timezone
-from sqlalchemy import Boolean, Column, DateTime, Integer, String
+from sqlalchemy import Boolean, Column, DateTime, Float, ForeignKey, Integer, String
+from sqlalchemy.orm import relationship
 from .database import Base
 
 class Employee(Base):
@@ -16,6 +17,24 @@ class Employee(Base):
     daily_capacity_minutes = Column(Integer, default=480, nullable=False)
     current_workload_minutes = Column(Integer, default=0, nullable=False)
     is_available = Column(Boolean, default=True, nullable=False)
+
+class Task(Base):
+    __tablename__ = "tasks"
+
+    id = Column(Integer, primary_key=True, index=True)
+    title = Column(String, nullable=False)
+    description = Column(String, nullable=False)
+    category = Column(String, default="", nullable=False)
+    predicted_tier = Column(String, nullable=False)
+    classification_confidence = Column(Float, nullable=False)
+    estimated_minutes = Column(Float, nullable=False)
+    suggested_deadline_utc = Column(DateTime, nullable=False)
+    status = Column(String, default="assigned", nullable=False)
+    assigned_employee_id = Column(Integer, ForeignKey("employees.id"), nullable=True)
+    assignment_reason = Column(String, nullable=False)
+    created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+
+    assigned_employee = relationship("Employee")
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
