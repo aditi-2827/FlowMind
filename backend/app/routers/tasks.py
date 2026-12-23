@@ -73,3 +73,50 @@ def _task_out(task: Task) -> TaskOut:
     result.suggested_deadline_utc = result.suggested_deadline_utc.replace(tzinfo=timezone.utc)
     result.created_at = result.created_at.replace(tzinfo=timezone.utc)
     return result
+
+
+@router.post("/create-and-assign", response_model=TaskCreateAssignResponse, status_code=201)
+def create_and_assign(
+    payload: TaskCreateAssignRequest,
+    current_employee: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+) -> TaskCreateAssignResponse:
+    """Persist the task and workload change."""
+    try:
+        classification = classify_task(payload.title, payload.description, payload.category)
+        estimate = estimate_task_duration(payload.title, payload.description)
+    except (ClassifierUnavailable, DurationUnavailable) as error:
+        raise HTTPException(status.HTTP_503_SERVICE_UNAVAILABLE, detail=str(error)) from error
+
+    deadline = estimate.suggested_deadline_utc
+    if isinstance(deadline, str):
+        deadline = datetime.fromisoformat(deadline)
+    if deadline.tzinfo is None:
+        deadline = deadline.replace(tzinfo=timezone.utc)
+
+    # Lock in a consistent order and refresh any employee cached during JWT lookup.
+    employees = (
+        db.query(Employee).order_by(Employee.id).populate_existing().with_for_update().all()
+    )
+    winner, reason = select_best_employee(
+        employees, classification.predicted_tier, estimate.estimated_minutes, payload.category
+    )
+    task = Task(
+        title=payload.title,
+        description=payload.description,
+        category=payload.category,
+        predicted_tier=classification.predicted_tier,
+        classification_confidence=classification.confidence,
+        estimated_minutes=estimate.estimated_minutes,
+        suggested_deadline_utc=deadline.astimezone(timezone.utc).replace(tzinfo=None),
+        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
+        status="assigned" if winner else "unassigned",
+        assigned_employee_id=winner.id if winner else None,
+        assignment_reason=reason,
+    )
+    if winner:
+        winner.current_workload_minutes += int(round(estimate.estimated_minutes))
+    db.add(task)
+    db.commit()
+    db.refresh(task)
+    return TaskCreateAssignResponse(**_task_out(task).model_dump())
