@@ -1,12 +1,18 @@
 import json
+from datetime import datetime, timezone
 
 from fastapi import APIRouter, Depends, HTTPException, status
-from sqlalchemy.orm import Session
+from sqlalchemy.orm import Session, joinedload
 
 from ..auth import get_current_employee
 from ..database import get_db
-from ..models import AuditLog, Employee
-from ..schemas import TaskClassifyRequest, TaskClassifyResponse, TaskDurationRequest, TaskDurationResponse
+from ..models import AuditLog, Employee, Task
+from ..schemas import (
+    TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
+    TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut,
+)
+from ..services.assignment_service import select_best_employee
+from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook
 from ..services.ml_service import (
     ClassifierUnavailable, DurationUnavailable, classify_task, estimate_task_duration,
 )
@@ -58,4 +64,12 @@ def estimate_duration(
     db.add(AuditLog(event_type="TASK_DURATION_ESTIMATED", actor=employee.username,
                     details=json.dumps(details)))
     db.commit()
+    return result
+
+
+def _task_out(task: Task) -> TaskOut:
+    """Restore UTC offsets omitted by the timezone-naive database columns."""
+    result = TaskOut.model_validate(task)
+    result.suggested_deadline_utc = result.suggested_deadline_utc.replace(tzinfo=timezone.utc)
+    result.created_at = result.created_at.replace(tzinfo=timezone.utc)
     return result
