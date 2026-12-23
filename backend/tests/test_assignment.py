@@ -1,6 +1,9 @@
 """Exercise assignment rules with in-memory employees and no database."""
 
+from itertools import permutations
 from types import SimpleNamespace
+
+import pytest
 
 from backend.app.services.assignment_service import select_best_employee
 
@@ -52,3 +55,27 @@ def test_basic_prefers_free_junior():
     winner, reason = select_best_employee(team, "Basic", 30)
     assert winner is junior
     assert "60.0/100" in reason
+
+
+@pytest.mark.parametrize("load, score", [(0, "100.0"), (48, "97.0")])
+def test_specialization_adds_forty_points(load, score):
+    specialist = employee(2, "senior", load=load, tags="data, ML ,python")
+    other = employee(1, "senior", tags="html")
+    winner, reason = select_best_employee([other, specialist], "Critical", 30, " ml ")
+    assert winner is specialist
+    assert f"score {score}/100" in reason
+    assert "specialization match 'ml'" in reason
+
+
+def test_exact_capacity_allowed_one_minute_over_rejected():
+    senior = employee(1, "senior", load=420)
+    assert select_best_employee([senior], "Critical", 60)[0] is senior
+    assert select_best_employee([senior], "Critical", 61)[0] is None
+
+
+def test_equal_scores_prefer_lower_workload_then_lower_id():
+    # Each employee has 75% free capacity. The lowest ID has a higher workload.
+    winner = employee(2, "senior", load=60, capacity=240)
+    team = [employee(1, "senior", load=120), winner, employee(3, "senior", load=60, capacity=240)]
+    for order in permutations(team):
+        assert select_best_employee(order, "Critical", 60)[0] is winner
