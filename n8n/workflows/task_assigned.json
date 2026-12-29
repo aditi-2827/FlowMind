@@ -1,0 +1,101 @@
+{
+  "name": "FlowMind - Task Assignment and Escalation",
+  "active": false,
+  "settings": { "executionOrder": "v1" },
+  "nodes": [
+    {
+      "id": "f29bdb14-f458-4891-9c70-bfadc61115d0",
+      "name": "Webhook",
+      "type": "n8n-nodes-base.webhook",
+      "typeVersion": 2,
+      "position": [0, 0],
+      "webhookId": "59517db8-ea34-4b89-aa47-f174adfd74c3",
+      "parameters": {
+        "httpMethod": "POST",
+        "path": "flowmind-task-events",
+        "responseMode": "onReceived",
+        "options": {}
+      }
+    },
+    {
+      "id": "191f55b9-db84-4055-a722-af47b97470e9",
+      "name": "Event is TASK_ASSIGNED?",
+      "type": "n8n-nodes-base.if",
+      "typeVersion": 2.2,
+      "position": [260, 0],
+      "parameters": {
+        "conditions": {
+          "options": {
+            "caseSensitive": true,
+            "leftValue": "",
+            "typeValidation": "strict",
+            "version": 2
+          },
+          "conditions": [
+            {
+              "id": "d28af093-657c-41a4-a43e-bb447ad3a578",
+              "leftValue": "={{ $json.body.event }}",
+              "rightValue": "TASK_ASSIGNED",
+              "operator": { "type": "string", "operation": "equals" }
+            }
+          ],
+          "combinator": "and"
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "73154bd6-d94c-49ad-b260-131c69608d12",
+      "name": "Format Assignment Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [540, -120],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "80688169-98c3-486e-ac47-9706f95547fa",
+              "name": "alert_message",
+              "type": "string",
+              "value": "=Task assigned: {{ $json.body.title }} [{{ $json.body.predicted_tier }}]\nAssigned to: {{ $json.body.assigned_employee.full_name }}\nDeadline (UTC): {{ $json.body.suggested_deadline_utc }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    },
+    {
+      "id": "040b1878-241b-49bb-886d-e67c8a0805a1",
+      "name": "Format Escalation Alert",
+      "type": "n8n-nodes-base.set",
+      "typeVersion": 3.4,
+      "position": [540, 120],
+      "parameters": {
+        "assignments": {
+          "assignments": [
+            {
+              "id": "dd98442a-0167-4d21-9a58-c725bd688985",
+              "name": "alert_message",
+              "type": "string",
+              "value": "=Escalation: unassigned task #{{ $json.body.task_id }} - {{ $json.body.title }} [{{ $json.body.predicted_tier }}]\nReason: {{ $json.body.assignment_reason }}"
+            }
+          ]
+        },
+        "options": {}
+      }
+    }
+  ],
+  "connections": {
+    "Webhook": {
+      "main": [
+        [{ "node": "Event is TASK_ASSIGNED?", "type": "main", "index": 0 }]
+      ]
+    },
+    "Event is TASK_ASSIGNED?": {
+      "main": [
+        [{ "node": "Format Assignment Alert", "type": "main", "index": 0 }],
+        [{ "node": "Format Escalation Alert", "type": "main", "index": 0 }]
+      ]
+    }
+  }
+}
