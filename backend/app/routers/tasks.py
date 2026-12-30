@@ -9,7 +9,7 @@ from ..database import get_db
 from ..models import AuditLog, Employee, Task
 from ..schemas import (
     TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
-    TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut,
+    TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut, TaskStatusUpdate,
 )
 from ..services.assignment_service import select_best_employee
 from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook
@@ -152,3 +152,61 @@ def list_tasks(
         .all()
     )
     return [_task_out(task) for task in tasks]
+
+
+STATUS_TRANSITIONS = {
+    "assigned": {"in_progress", "completed"},
+    "in_progress": {"completed"},
+    "completed": set(),
+}
+
+
+@router.patch("/{task_id}/status", response_model=TaskOut)
+def update_task_status(
+    task_id: int,
+    payload: TaskStatusUpdate,
+    current_employee: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+) -> TaskOut:
+    """Serialize status changes so concurrent completions release workload once."""
+    task = db.query(Task).filter(Task.id == task_id).with_for_update().one_or_none()
+    if task is None:
+        raise HTTPException(404, "Task not found")
+
+    previous = task.status
+    requested = payload.status
+    if requested not in STATUS_TRANSITIONS:
+        raise HTTPException(400, "Status must be assigned, in_progress or completed")
+    if previous == requested:
+        return _task_out(task)
+    if requested not in STATUS_TRANSITIONS.get(previous, set()) or task.assigned_employee_id is None:
+        raise HTTPException(400, f"Cannot change task status from {previous} to {requested}")
+
+    if requested == "completed":
+        # Refresh the workload even when JWT authentication already loaded this employee.
+        employee = (
+            db.query(Employee)
+            .filter(Employee.id == task.assigned_employee_id)
+            .populate_existing()
+            .with_for_update()
+            .one()
+        )
+        employee.current_workload_minutes = max(
+            0, employee.current_workload_minutes - round(task.estimated_minutes)
+        )
+
+    task.status = requested
+    db.add(AuditLog(
+        event_type="TASK_STATUS_CHANGED",
+        actor=current_employee.username,
+        details=json.dumps({
+            "task_id": task.id,
+            "assigned_employee_id": task.assigned_employee_id,
+            "old_status": previous,
+            "new_status": requested,
+        }),
+    ))
+    db.flush()
+    result = _task_out(task)
+    db.commit()
+    return result

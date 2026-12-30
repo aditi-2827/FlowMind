@@ -1,4 +1,5 @@
-from fastapi import FastAPI, Depends, HTTPException, status
+from fastapi import FastAPI, Depends, HTTPException, Query, status
+from fastapi.middleware.cors import CORSMiddleware
 from fastapi.security import OAuth2PasswordRequestForm
 from pydantic import BaseModel
 from sqlalchemy.orm import Session
@@ -6,10 +7,21 @@ from .database import Base, engine, get_db
 from .models import Employee, AuditLog
 from .auth import hash_password, verify_password, create_access_token, get_current_employee
 from .routers.tasks import router as tasks_router
+from .schemas import EmployeeOut
 
 Base.metadata.create_all(bind=engine)
 
 app = FastAPI(title="FlowMind API", version="0.1.0")
+app.add_middleware(
+    CORSMiddleware,
+    allow_origins=[
+        "http://localhost:5173", "http://127.0.0.1:5173",
+        "http://localhost:3000", "http://127.0.0.1:3000",
+    ],
+    allow_credentials=True,
+    allow_methods=["*"],
+    allow_headers=["*"],
+)
 app.include_router(tasks_router)
 
 class SignupRequest(BaseModel):
@@ -61,7 +73,18 @@ def get_my_profile(current_emp: Employee = Depends(get_current_employee)):
         "daily_cognitive_load": current_emp.daily_cognitive_load,
     }
 
+@app.get("/employees", response_model=list[EmployeeOut])
+def list_employees(
+    current_emp: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+):
+    return db.query(Employee).order_by(Employee.id).all()
+
+
 @app.get("/audit-logs")
-def list_audit_logs(current_emp: Employee = Depends(get_current_employee), db: Session = Depends(get_db)):
-    logs = db.query(AuditLog).order_by(AuditLog.timestamp.desc()).limit(50).all()
-    return logs
+def list_audit_logs(
+    current_emp: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+    limit: int = Query(50, ge=1),
+):
+    return db.query(AuditLog).order_by(AuditLog.timestamp.desc(), AuditLog.id.desc()).limit(limit).all()

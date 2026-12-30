@@ -71,3 +71,12 @@ class TaskOut(BaseModel):
 
 class TaskCreateAssignResponse(TaskOut):
     n8n_triggered: bool = False
+
+
+class EmployeeOut(AssignedEmployeeSummary):
+    specializations: str
+    is_available: bool
+
+
+class TaskStatusUpdate(BaseModel):
+    status: str = Field(description="assigned, in_progress or completed")
