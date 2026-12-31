@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { ArrowRight, ChevronDown, Eye, EyeOff, LogOut, Moon, Plus, Sun, UserRound } from 'lucide-react'
+import { ArrowRight, ChevronDown, Eye, EyeOff, LogOut, Moon, Plus, Sun } from 'lucide-react'
 import { api, session, signOut } from './lib/api'
+import { Initials } from './Panels'
 import Workspace from './Workspace'
 import '@fontsource/ibm-plex-sans/latin-400.css'
 import '@fontsource/ibm-plex-sans/latin-500.css'
@@ -47,26 +48,27 @@ function Navbar({ user, children, newTask, stage }) {
       <span className="health pill" role="status" aria-label={healthLabel} title={healthLabel}>
         <i className={health ? 'dot live' : 'dot'}/><span>{healthLabel}</span>
       </span>
+      {user && <button className="primary newTask" disabled={stage !== 'idle'} onClick={newTask}>
+        <Plus/>Create task<kbd>C</kbd></button>}
       {children}
       <motion.button className="pill theme ml-auto" aria-label="Toggle dark mode" aria-pressed={dark}
         whileTap={{ scaleX: 1.08, scaleY: .88 }} onClick={toggle}>
         {dark ? <Sun/> : <Moon/>}<span>{dark ? 'Light' : 'Dark'}</span>
       </motion.button>
-      {user && <div className="relative" ref={menu} onBlur={e => {
+      {user && <div className="relative account" ref={menu} onBlur={e => {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }} onKeyDown={e => { if (e.key === 'Escape') { setOpen(false); trigger.current.focus() } }}>
         <button className="user" aria-label={user.username} ref={trigger} onClick={() => setOpen(!open)} aria-expanded={open}>
-          <UserRound/><span className="truncate">{user.username}</span><ChevronDown/>
+          <Initials name={user.full_name}/><span className="truncate">{user.full_name}</span><ChevronDown/>
         </button>
         <AnimatePresence>{open && <motion.div className="menu card"
-          style={{ transformOrigin: `calc(100% - ${(trigger.current?.offsetWidth || 0) / 2}px) -8px` }}
+          style={{ transformOrigin: `${(trigger.current?.offsetWidth || 0) / 2}px calc(100% + 8px)` }}
           initial={{ opacity: 0, scale: .93, y: -8 }} animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: .95, y: -8 }}>
           <button onClick={() => { setOpen(false); signOut() }}><LogOut/>Sign out</button>
         </motion.div>}</AnimatePresence>
       </div>}
-      {user && <button className={'primary newTask ' + stage} aria-label="New task"
-        disabled={stage !== 'idle'} onClick={newTask}><Plus/><span>New task</span></button>}
+
     </nav>
   </header>
 }
