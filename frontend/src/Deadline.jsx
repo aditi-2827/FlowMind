@@ -23,7 +23,7 @@ function subscribe(listener) {
   }
 }
 
-function utcMillis(value) {
+export function utcMillis(value) {
   if (!value) return NaN
   return Date.parse(/(Z|[+-]\d{2}:?\d{2})$/i.test(value) ? value : value + 'Z')
 }

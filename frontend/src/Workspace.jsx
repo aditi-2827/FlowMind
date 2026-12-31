@@ -1,12 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
-import { ArrowUpRight, Check, LoaderCircle, X, Menu, Columns3, List, Users, History, ChartNoAxesColumn } from 'lucide-react'
+import { Check, LoaderCircle, X, House } from 'lucide-react'
 import { api } from './lib/api'
-import { Actions, Audit, Badge, ExpandSearch, Tickets, Refresh, Team, statuses } from './Panels'
-import { Deadline, timestamp } from './Deadline'
+import { Audit, Tickets, Refresh, Team } from './Panels'
+import { utcMillis } from './Deadline'
 import Analytics from './Analytics'
+import Inspector from './Inspector'
 
-const views = { Board: Columns3, List, 'Team capacity': Users, Analytics: ChartNoAxesColumn, 'Audit log': History }
+import { Summary, Personal, Planning, SprintForm, SprintSelect, SpaceSelect } from './Planning'
+
+const glide = { duration: .14, ease: [.22, 1, .36, 1] }
 const categories = ['database', 'backend', 'frontend', 'ml', 'devops', 'qa', 'security', 'docs']
 
 function Drawer({ close, children, kind }) {
@@ -32,18 +35,36 @@ function PanelTitle({ children, close }) {
   </div>
 }
 
-function Intake({ submit, stage, close }) {
+function Intake({ submit, stage, close, spaces, sprints }) {
+  const [fast, setFast] = useState(false)
+  const [type, setType] = useState('task')
+  const [space, setSpace] = useState('')
+  const [sprint, setSprint] = useState('')
   const [category, setCategory] = useState('')
   return <>
     <PanelTitle close={close}>New task</PanelTitle>
-    <p className="mb-4">FlowMind classifies priority, estimates duration, and assigns the best-fit teammate automatically.</p>
+    <div className="tabs mode mb-4">
+      {['Add to Backlog','Fast-track & Auto-assign'].map((label,i) =>
+        <button key={label} disabled={stage !== 'idle'} aria-pressed={fast === !!i} onClick={() => setFast(!!i)}>
+          {fast === !!i && <motion.span className="slider" layoutId="intake" transition={glide}/>}
+          <span className="tabName">{label}</span>
+        </button>)}
+    </div>
+    <p className="mb-4">{fast ? 'Classify, estimate and route immediately into the active sprint.' : 'Classify and estimate now. Reserve workload when assigned.'}</p>
     <form className="grid gap-6" onSubmit={e => {
       e.preventDefault()
-      submit(Object.fromEntries(new FormData(e.currentTarget)))
+      const values = Object.fromEntries(new FormData(e.currentTarget))
+      values.space_id = Number(space) || null
+      if (!fast) values.sprint_id = Number(sprint) || null
+      submit({ ...values, work_type: type }, fast)
     }}>
       <fieldset disabled={stage !== 'idle'} className="grid gap-5 min-w-0">
         <label>Title<input name="title" required minLength={3} placeholder="What needs to be done?"/></label>
-        <label>Description<textarea name="description" required minLength={5} rows={5} placeholder="Describe the issue and expected outcome."/></label>
+        <label>Description<textarea name="description" required minLength={5} rows={3} placeholder="Describe the issue and expected outcome."/></label>
+        <div className="grid gap-2">Work type
+          <div className="facts">{['task','bug','feature','incident'].map(t =>
+            <button key={t} type="button" className="pill capitalize" aria-pressed={type === t} onClick={() => setType(t)}>{t}</button>)}</div>
+        </div>
         <div className="grid gap-3">
           <label>Category<input name="category" value={category} onChange={e => setCategory(e.target.value)}
             placeholder="Enter a category or choose below" autoComplete="off"/></label>
@@ -51,63 +72,24 @@ function Intake({ submit, stage, close }) {
             <button type="button" className="pill" key={tag} aria-pressed={category === tag}
               onClick={() => setCategory(tag === category ? '' : tag)}>{tag}</button>)}</div>
         </div>
+        <SpaceSelect spaces={spaces} value={space} change={id => { setSpace(id); setSprint('') }} placeholder="Auto-match by category"/>
+        {!fast && <SprintSelect sprints={sprints.filter(s => !space || !s.space_id || String(s.space_id) === space)}
+          value={sprint} change={setSprint} placeholder="No sprint"/>}
       </fieldset>
       <motion.button className={'primary ' + stage} disabled={stage !== 'idle'} aria-live="polite"
         animate={{ width: stage === 'idle' ? 212 : 152 }} whileTap={{ scale: .98 }}>
-        {stage === 'pending' ? <><LoaderCircle className="animate-spin"/>Assigning…</> :
-          stage === 'success' ? <><Check/>Task saved</> : <>Create &amp; assign<ArrowUpRight/></>}
+        {stage === 'pending' ? <><LoaderCircle className="animate-spin"/>Saving…</> :
+          stage === 'success' ? <><Check/>Task saved</> : fast ? 'Create & assign' : 'Add to Backlog'}
       </motion.button>
     </form>
   </>
-}
-
-function Assignment({ task, webhook, close, update, busy }) {
-  const person = task.assigned_employee
-  const allowed = task.status === 'assigned' ? ['in_progress', 'completed'] :
-    task.status === 'in_progress' ? ['completed'] : []
-  return <div>
-    <PanelTitle close={close}><code>FM-{task.id}</code>
-      <select aria-label="Task status" value={task.status} disabled={!!busy || !allowed.length}
-        onChange={e => update(task.id, e.target.value)}>
-        {Object.entries(statuses).map(([key, label]) =>
-          <option key={key} value={key} disabled={!allowed.includes(key)}>{label}</option>)}
-      </select>
-    </PanelTitle>
-    <div className="grid gap-4">
-      <div><h3>{task.title}</h3><p className="mt-2">{task.description}</p></div>
-      <h4>Explainable assignment engine</h4>
-      <dl className="details">
-        <dt>Classification</dt><dd><Badge label={task.predicted_tier}/> <code>{(task.classification_confidence * 100).toFixed(2)}%</code></dd>
-        <dt>Estimated duration</dt><dd><code>{task.estimated_minutes.toFixed(2)} min</code></dd>
-        {task.status === 'completed' && <>
-          <dt>Actual duration</dt><dd><code>{task.actual_minutes == null ? '—' : task.actual_minutes.toFixed(2) + ' min'}</code></dd>
-        </>}
-        <dt>Suggested deadline</dt><dd><Deadline task={task}/></dd>
-        <dd className="col-span-2"><code>{timestamp(task.suggested_deadline_utc)}</code></dd>
-        {task.started_at && <><dt>Started</dt><dd><code>{timestamp(task.started_at)}</code></dd></>}
-        {task.completed_at && <><dt>Completed</dt><dd><code>{timestamp(task.completed_at)}</code></dd></>}
-      </dl>
-      <div className={person ? 'decision winner' : 'decision'}>
-        <div className="flex items-center flex-wrap gap-2">
-          <strong>{person ? person.full_name : 'Unassigned · Escalated'}</strong>
-          {person && <span className="pill confirmed"><Check/>Assigned</span>}
-        </div>
-        {person && <p>{person.skill_tier} · <code>{person.current_workload_minutes} / {person.daily_capacity_minutes}m</code></p>}
-        <p className="reason">{task.assignment_reason}</p>
-      </div>
-      <div className="flex items-center justify-between">n8n Webhook
-        <span className={webhook ? 'pill confirmed' : 'pill'}>{webhook === undefined ? 'Not reported' : webhook ? 'Triggered' : 'Not triggered'}</span>
-      </div>
-      <Actions detailed {...{ task, busy, update }}/>
-    </div>
-  </div>
 }
 
 function MyWorkload({ profile, tasks }) {
   const used = profile.current_workload_minutes
   const capacity = profile.daily_capacity_minutes
   const percent = capacity > 0 ? used * 100 / capacity : 0
-  const active = tasks.filter(t => ['assigned', 'in_progress'].includes(t.status)).length
+  const active = tasks.filter(t => ['assigned', 'in_progress', 'in_review'].includes(t.status)).length
   const completed = tasks.filter(t => t.status === 'completed').length
   return <aside className="card personal grid gap-4">
     <h2>My workload</h2>
@@ -128,238 +110,365 @@ function MyWorkload({ profile, tasks }) {
 }
 
 export default function Workspace({ profile, setProfile, Navbar }) {
-  const isAdmin = profile?.role === 'admin'
-  const allTasks = isAdmin ? 'All tasks' : 'My tasks'
-  const navigation = isAdmin ? views : { Board: Columns3, List }
-  const [view, setView] = useState('Board')
-  const [lastView, setLastView] = useState('Board')
-  const [category, setCategory] = useState('')
-  const [tier, setTier] = useState('')
+  const admin = profile.role === 'admin'
+  const home = admin ? 'Summary' : 'For you'
+  const board = admin ? 'Board' : 'My board'
+  const list = admin ? 'List' : 'My list'
+  const tabs = admin ? [home, 'Backlog & Sprints', board, list, 'Capacity', 'Analytics', 'Audit log']
+    : [home, board, list, 'My workload']
+  const all = admin ? 'All items' : 'My tasks'
+  const [view, setView] = useState(home)
+  const [scope, setScope] = useState('')
+  const [filter, setFilter] = useState(all)
   const [assignee, setAssignee] = useState('')
-  const [filter, setFilter] = useState(allTasks)
-  const [query, setQuery] = useState('')
+  const [listSprint, setListSprint] = useState('')
+  const [query, search] = useState('')
+  const [selected, inspect] = useState(null)
   const [drawer, setDrawer] = useState(null)
-  useEffect(() => {
-    function shortcut(e) {
-      if (drawer || e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.isContentEditable ||
-          e.target.closest('input,textarea,select,dialog')) return
-      if (isAdmin && e.key.toLowerCase() === 'c') setDrawer('create')
-      if (e.key === 'Escape') setSelected(null)
-    }
-    window.addEventListener('keydown', shortcut)
-    return () => window.removeEventListener('keydown', shortcut)
-  }, [drawer, isAdmin])
-  const [stage, setStage] = useState('idle')
   const [compact, setCompact] = useState(window.innerWidth < 1024)
+  const [collapsed, setCollapsed] = useState(false)
+  const [auditFilter, setAuditFilter] = useState('All')
+  const [webhooks, setWebhooks] = useState({})
+  const [error, setError] = useState('')
+  const [notice, setNotice] = useState('')
+  const [busy, setBusy] = useState('')
+  const [refreshing, setRefreshing] = useState(false)
+  const [connected, setConnected] = useState(true)
+  const [threadRevision, setThreadRevision] = useState(0)
+  const [data, setData] = useState(null)
+  const [initial, setInitial] = useState(true)
+  const [reportSprint, setReportSprint] = useState('')
+  const [filteredReport, setFilteredReport] = useState(null)
+  const [pendingReport, setPendingReport] = useState(false)
+  const version = useRef(0)
+  const requestId = useRef(0)
+  const reportSelection = useRef(null)
+  const refresh = useCallback(async (first = false) => {
+    const id = ++version.current
+    setRefreshing(true)
+    setError('')
+    try {
+      if (!first) {
+        const current = await api.getMe()
+        if (id !== version.current) return
+        setProfile(current)
+        if (current.id !== profile.id || current.role !== profile.role) return
+      }
+      const reportErrors = {}
+      async function loadReport(params = {}) {
+        try { return await api.getAnalytics(params) }
+        catch (err) {
+          reportErrors[params.space_id || ''] = err.message
+          return null
+        }
+      }
+      const [tasks, spaces, sprints, inbox, employees, logs, report] = await Promise.all([
+        api.getTasks(), api.getSpaces(), api.getSprints(), api.getNotifications(),
+        admin ? api.employees() : [], admin ? api.logs() : [], admin ? loadReport() : null,
+      ])
+      if (id !== version.current) return
+      // Preload space reports so scope changes never wait on a request.
+      const reports = { '': report }
+      const now = Date.now()
+      setConnected(true)
+      setData(old => ({ tasks, spaces, sprints, inbox, employees, logs, now,
+        reports: { ...old?.reports, '': report }, reportErrors: { ...reportErrors } }))
+      setInitial(false)
+      if (admin) {
+        await Promise.all(spaces.map(async space => {
+          reports[space.id] = await loadReport({ space_id: space.id })
+        }))
+        const selection = reportSelection.current
+        if (selection) {
+          const filtered = selection.sprintId
+            ? await loadReport({ space_id: selection.spaceId, sprint_id: selection.sprintId })
+            : reports[selection.spaceId]
+          if (selection === reportSelection.current && id === version.current)
+            setFilteredReport({ ...selection, report: filtered })
+        }
+      }
+      if (id !== version.current) return
+      setData(old => ({ ...old, reports, reportErrors }))
+    } catch (err) {
+      if (id === version.current) {
+        setConnected(false)
+        setError(err.message)
+        // A ticket write may have succeeded even if another workspace endpoint failed.
+        setThreadRevision(n => n + 1)
+      }
+    } finally {
+      if (id === version.current) {
+        setInitial(false)
+        setRefreshing(false)
+      }
+    }
+  }, [admin, profile.id, profile.role, setProfile])
+  useEffect(() => {
+    refresh(true)
+    return () => { version.current = -1 }
+  }, [refresh])
+  useEffect(() => {
+    if (!notice) return
+    const timer = setTimeout(() => setNotice(''), 3400)
+    return () => clearTimeout(timer)
+  }, [notice])
   useEffect(() => {
     const media = window.matchMedia('(max-width: 1023px)')
     const resize = () => {
       setCompact(media.matches)
-      setSelected(undefined)
       setDrawer(d => d === 'navigation' ? null : d)
     }
     media.addEventListener('change', resize)
     return () => media.removeEventListener('change', resize)
   }, [])
-  const [data, setData] = useState(null)
-  // undefined follows the newest visible task on desktop. null means explicitly closed.
-  const [selected, setSelected] = useState()
-  const [isInitialLoading, setInitialLoading] = useState(true)
-  const [auditFilter, setAuditFilter] = useState('All')
-  const [webhooks, setWebhooks] = useState({})
-  const [error, setError] = useState('')
-  const [completed, setCompleted] = useState(null)
+  const toggleSidebar = useCallback(() => {
+    if (compact) setDrawer(d => d === 'navigation' ? null : 'navigation')
+    else setCollapsed(c => !c)
+  }, [compact])
   useEffect(() => {
-    if (!completed) return
-    const timer = setTimeout(() => setCompleted(null), 1800)
-    return () => clearTimeout(timer)
-  }, [completed])
-  const [busy, setBusy] = useState(null)
-  const [refreshing, setRefreshing] = useState(false)
-  const version = useRef(0)
-  const [connected, setConnected] = useState(true)
-  const refresh = useCallback(async (initial = false) => {
-    if (version.current === null) return
-    const id = ++version.current
-    setRefreshing(true)
+    function shortcut(e) {
+      if (e.key === 'Escape' && selected && !drawer && !compact) inspect(null)
+      if (e.repeat || e.ctrlKey || e.altKey || e.metaKey || e.target.isContentEditable ||
+          e.target.closest('input,textarea,select')) return
+      if (e.key === '[' && !selected && (!drawer || drawer === 'navigation')) toggleSidebar()
+      if (e.key.toLowerCase() === 'c' && admin && !drawer && !selected) setDrawer('create')
+    }
+    window.addEventListener('keydown', shortcut)
+    return () => window.removeEventListener('keydown', shortcut)
+  }, [drawer, selected, admin, toggleSidebar, compact])
+
+  const { tasks = [], employees = [], spaces = [], sprints = [], logs = [], inbox = {count:0,items:[]}, now } = data || {}
+  const space = spaces.find(s => String(s.id) === scope)
+  const globalSprint = sprints.find(s => s.status === 'active')
+  const open = sprints.filter(s => s.status !== 'completed')
+  const relevant = open.filter(s => !scope || !s.space_id || s.space_id === space?.id)
+  const active = relevant.find(s => s.status === 'active')
+  const term = query.trim().toLowerCase()
+  const matches = e => [e.full_name, e.username, e.skill_tier, e.specializations].join(' ').toLowerCase().includes(term)
+  const scoped = useMemo(() => tasks.filter(t => (!scope || String(t.space_id) === scope) &&
+    [t.title, t.category, t.work_type, 'FM-' + t.id, t.assigned_employee?.full_name, t.assigned_employee?.username]
+      .join(' ').toLowerCase().includes(term)), [tasks, scope, term])
+  const queues = useMemo(() => ({
+    [all]: scoped,
+    'In review': scoped.filter(t => t.status === 'in_review'),
+    Blocked: scoped.filter(t => t.is_blocked),
+    Overdue: scoped.filter(t => !['completed','backlog'].includes(t.status) && utcMillis(t.suggested_deadline_utc) < now),
+    ...(admin ? { Escalated: scoped.filter(t => t.status === 'unassigned') } : {}),
+  }), [scoped, all, admin, now])
+  const attention = [...new Set(Object.values(queues).slice(1).flat())]
+  const visible = queues[filter].filter(t => (!assignee || String(t.assigned_employee?.id) === assignee) &&
+    (!listSprint || String(t.sprint_id) === listSprint) &&
+    (view !== board || (t.status !== 'backlog' && (globalSprint ? t.sprint_id === active?.id : !t.sprint_id))))
+  const task = tasks.find(t => t.id === selected)
+  const [threads, setThreads] = useState({})
+  const threadId = task?.id
+  const threadVersion = useRef(null)
+  useEffect(() => {
+    if (threadId == null) return
+    const version = { id: threadId }
+    threadVersion.current = version
+    Promise.all([api.getTaskComments(threadId), api.getTaskActivity(threadId)])
+      .then(([comments, activity]) => {
+        if (version !== threadVersion.current) return
+        setThreads(old => ({ ...old, [threadId]: { comments, activity } }))
+        setData(old => ({ ...old, tasks: old.tasks.map(t =>
+          t.id === threadId && t.comment_count !== comments.length ? { ...t, comment_count: comments.length } : t) }))
+      }).catch(err => {
+        if (version !== threadVersion.current) return
+        setThreads(old => ({ ...old, [threadId]: {
+          comments: [], activity: [], ...old[threadId], error: err.message,
+        } }))
+      })
+    return () => { threadVersion.current = null }
+  }, [threadId, now, threadRevision])
+
+  async function mutate(id, key, action) {
+    if (busy) return false
+    setBusy(key)
     setError('')
     try {
-      if (!initial) {
-        const current = await api.getMe()
-        if (id !== version.current) return
-        setProfile(current)
-        // A role change remounts the workspace with an empty, correctly scoped cache.
-        if (current.id !== profile.id || current.role !== profile.role) return
+      const result = await action()
+      if (threadVersion.current?.id === id) threadVersion.current = null
+      if (key === 'comment') {
+        setThreads(old => {
+          const cached = old[id]
+          if (!cached || cached.comments.some(c => c.id === result.id)) return old
+          return { ...old, [id]: { ...cached, comments: [...cached.comments, result] } }
+        })
       }
-      const [tasks, employees, logs, report] = await Promise.all([
-        api.tasks(), isAdmin ? api.employees() : [], isAdmin ? api.logs() : [],
-        isAdmin ? api.getAnalytics().then(analytics => ({ analytics }), err => ({ error: err.message })) : {},
-      ])
-      if (id === version.current) {
-        setConnected(true)
-        setData(old => ({ tasks, employees, logs, analytics: report.analytics ?? old?.analytics,
-          analyticsError: report.error }))
-      }
-    } catch (err) {
-      if (id === version.current) {
-        setConnected(false)
-        setError('Could not refresh the workspace. ' + err.message)
-      }
+      setData(old => ({ ...old, tasks: old.tasks.map(t => {
+        if (t.id !== id) return t
+        return key === 'comment' ? { ...t, comment_count: t.comment_count + 1 } : result
+      }) }))
+      if (key === 'approve') setNotice('FM-' + id + ' approved')
+      await refresh()
+      return true
     } finally {
-      if (id === version.current) {
-        setInitialLoading(false)
-        setRefreshing(false)
-      }
+      setBusy('')
     }
-  }, [isAdmin, profile.id, profile.role, setProfile])
-  useEffect(() => {
-    version.current = 0
-    refresh(true)
-    return () => { version.current = null }
-  }, [refresh])
-  function resetFilters(queue) {
-    setFilter(queue)
-    setCategory('')
-    setTier('')
-    setAssignee('')
-    setQuery('')
   }
+  const ticket = { admin, spaces, inspect, busy, update, selected }
+  const workload = <MyWorkload profile={profile} tasks={tasks}/>
+  const stage = busy === 'create' ? 'pending' : busy === 'saved' ? 'success' : 'idle'
+
   function navigate(next) {
-    if (!isAdmin && next !== 'Board' && next !== 'List') next = 'Board'
     setDrawer(null)
-    setSelected(undefined)
-    if (next === 'Board' || next === 'List') setLastView(next)
+    inspect(null)
+    setAssignee('')
+    setListSprint('')
+    setFilter(all)
     setView(next)
   }
-  async function submit(values) {
-    if (!isAdmin || stage !== 'idle') return
-    setStage('pending')
+  function chooseSpace(value) {
+    setScope(value)
+    setFilter(all)
+    setAssignee('')
+    setListSprint('')
+    setDrawer(null)
+    requestId.current++
+    reportSelection.current = null
+    setPendingReport(false)
+    setReportSprint('')
+    setFilteredReport(null)
+  }
+  function close() {
+    if (busy && drawer) return
+    setDrawer(null)
+    inspect(null)
+  }
+  async function run(key, action) {
+    if (busy) return
+    setBusy(key)
     setError('')
     try {
-      const task = await api.create(values)
-      setWebhooks(previous => ({ ...previous, [task.id]: task.n8n_triggered }))
-      setData(old => ({ ...old, tasks: [task, ...(old?.tasks || []).filter(t => t.id !== task.id)] }))
-      setStage('success')
-      refresh()
-      await new Promise(resolve => setTimeout(resolve, 640))
-      setSelected(task.id)
-      resetFilters('All tasks')
-      setView(lastView)
-      setDrawer(null)
-    } catch (err) { setError(err.message) }
-    finally { setStage('idle') }
-  }
-  async function update(id, status) {
-    setBusy({ id, status })
-    try {
-      const task = await api.update(id, status)
-      if (status === 'completed') setCompleted(id)
-      setData(old => ({ ...old, tasks: old.tasks.map(t => t.id === id ? task : t) }))
+      const result = await action()
+      if (key === 'create') {
+        setBusy('saved')
+        setWebhooks(old => ({ ...old, [result.id]: result.n8n_triggered }))
+        setData(old => ({ ...old, tasks:[result, ...(old?.tasks || [])] }))
+        await new Promise(resolve => setTimeout(resolve, 380))
+        setDrawer(null)
+        inspect(result.id)
+      }
+      if (key === 'sprint') setDrawer(null)
+      if (key.startsWith('start-')) {
+        setNotice('Assigned ' + result.assigned_count + ' tasks · Escalated ' + result.escalated_count)
+        setWebhooks(old => ({ ...old, ...Object.fromEntries(result.tasks.map(t => [t.id,t.n8n_triggered])) }))
+      }
+      if (key === 'finish') setNotice('Sprint completed · ' + result.rolled_over_count + ' rolled over')
+      if (key.startsWith('task-') && result.status === 'completed') setNotice('FM-' + result.id + ' approved')
       await refresh()
     } catch (err) { setError(err.message) }
-    finally { setBusy(null) }
+    finally { setBusy('') }
   }
-  const tasks = useMemo(() => data?.tasks ?? [], [data?.tasks])
-  const employees = data?.employees || []
-  const taskView = view === 'Board' || view === 'List'
-  const dock = view === 'Board' && !compact
-  const queues = useMemo(() => ({
-    [allTasks]: tasks,
-    Critical: tasks.filter(t => t.predicted_tier === 'Critical'),
-    Assigned: tasks.filter(t => t.status === 'assigned'),
-    [isAdmin ? 'Escalated' : 'In progress']: tasks.filter(t => t.status === (isAdmin ? 'unassigned' : 'in_progress')),
-    Completed: tasks.filter(t => t.status === 'completed'),
-  }), [tasks, allTasks, isAdmin])
-  const visible = useMemo(() => queues[filter].filter(t => {
-    const person = t.assigned_employee
-    return (!category || category === t.category) && (!tier || tier === t.predicted_tier)
-      && (!assignee || assignee === String(person?.id ?? 'none'))
-      && [t.title, t.category, person?.username, person?.full_name, 'FM-' + t.id]
-        .join(' ').toLowerCase().includes(query.trim().toLowerCase())
-  }), [queues, filter, category, tier, assignee, query])
-  const task = dock && selected === undefined ? visible[0] : tasks.find(t => t.id === selected)
-  const modal = drawer || (!dock && task)
-  function close() {
-    if (drawer === 'create' && stage !== 'idle') return
-    if (!drawer) setSelected(null)
-    setDrawer(null)
+  function update(id, status) {
+    run('task-' + id, () => api.updateTaskStatus(id, status))
   }
-  const inspector = task && <Assignment task={task} webhook={webhooks[task.id]} {...{ close, update, busy }}/>
-  const sidebar = <Navbar user={profile} connected={connected}
-    newTask={() => setDrawer('create')} stage={stage}>
+  function filterAnalytics(spaceId, sprintId) {
+    const id = ++requestId.current
+    reportSelection.current = { spaceId, sprintId }
+    setScope(spaceId)
+    setReportSprint(sprintId)
+    setError('')
+    setPendingReport(true)
+    api.getAnalytics({ space_id: spaceId, sprint_id: sprintId }).then(report => {
+      if (id === requestId.current) setFilteredReport({ report, spaceId, sprintId })
+    }).catch(err => {
+      if (id === requestId.current) setError(err.message)
+    }).finally(() => {
+      if (id === requestId.current) setPendingReport(false)
+    })
+  }
+  const sidebar = <aside className="scopeNav">
     <LayoutGroup id="sidebar-nav-group">
-    <div className="links">
-      <h2>Workspace</h2>
-      {Object.entries(navigation).map(([name, Icon]) =>
-        <button key={name} aria-current={view === name ? 'page' : undefined} onClick={() => navigate(name)}>
-          {view === name && <motion.span layoutId="sidebar-nav" aria-hidden="true"
-            className="slider absolute inset-0 z-0 pointer-events-none"
-            transition={{ duration: 0.14, ease: [0.22, 1, 0.36, 1] }}/>}
-          <span className="navLabel"><Icon/>{isAdmin ? name : 'My ' + name.toLowerCase()}</span>
+      <button className="homeLink" onClick={() => { chooseSpace(''); navigate(home); search('') }}>
+        <House/>For you
+      </button>
+      <h2>Spaces</h2>
+      {[{ id:'', name:'All operations' }, ...spaces].map(s =>
+        <button key={s.id} aria-pressed={scope === String(s.id)} onClick={() => chooseSpace(String(s.id))}>
+          {scope === String(s.id) && <motion.span layoutId="scope" className="scopePill" transition={glide}/>}
+          <span>{s.key ? s.key + ' · ' : ''}{s.name}</span>
+          {s.key && <code>{s.active_count}</code>}
         </button>)}
-      <h2>Queues</h2>
-      {Object.entries(queues).map(([key, items]) =>
-        <button key={key} aria-pressed={taskView && filter === key} onClick={() => {
-          resetFilters(key)
-          navigate(lastView)
-        }}><span className="navLabel">{key}</span><code>{isInitialLoading ? '—' : items.length}</code></button>)}
-    </div>
+      <h2>Filters</h2>
+      {Object.entries(queues).map(([label, items]) =>
+        <button key={label} aria-pressed={filter === label && (view === board || view === list)}
+          onClick={() => { navigate(view === board ? board : list); setFilter(label) }}>
+          <span>{label}</span><code>{items.length}</code>
+        </button>)}
     </LayoutGroup>
-  </Navbar>
-  const confirmation = completed && <div role="status" className="completion flex items-center gap-2">
-    <Check/>FM-{completed} completed
-  </div>
-  const team = { employees, tasks, inspect: setSelected, loading: isInitialLoading }
+  </aside>
+  const modal = drawer || (compact && task)
+  const inspector = task && <Inspector key={task.id} thread={threads[task.id]} webhook={webhooks[task.id]}
+    {...{ task, spaces, sprints, employees, admin, busy, close, mutate }}/>
+  const report = filteredReport?.spaceId === scope && filteredReport.sprintId === reportSprint
+    ? filteredReport.report : reportSprint ? null : data?.reports?.[scope]
   return <>
-    {!compact && sidebar}
-    <main className="portal">
+    <Navbar user={profile} connected={connected} newTask={() => setDrawer('create')}
+      expanded={compact ? drawer === 'navigation' : !collapsed} {...{ toggleSidebar, query, search, inbox, inspect }}/>
+    {!compact && !collapsed && sidebar}
+    <main className={'portal' + (compact || collapsed ? ' wide' : '') + (!compact && task ? ' docked' : '')}>
       <div className="viewHeader">
-        {compact && <button aria-label="Open navigation" onClick={() => setDrawer('navigation')}><Menu/></button>}
-        <h1>{taskView ? filter : view}</h1><span className="pill">Autonomous task routing</span>
-        {taskView && <>
-          <div className="filters">
-            <select aria-label="Category" value={category} onChange={e => { setCategory(e.target.value); setSelected() }}>
-              <option value="">All categories</option>
-              {[...new Set(tasks.map(t => t.category).filter(Boolean))].sort().map(c => <option key={c}>{c}</option>)}
-            </select>
-            <select aria-label="Tier" value={tier} onChange={e => { setTier(e.target.value); setSelected() }}>
-              <option value="">All tiers</option>
-              {[...new Set(tasks.map(t => t.predicted_tier))].map(t => <option key={t}>{t}</option>)}
-            </select>
-            {isAdmin && <select aria-label="Assignee" value={assignee} onChange={e => { setAssignee(e.target.value); setSelected() }}>
-              <option value="">Assignee</option><option value="none">Unassigned</option>
-              {employees.map(e => <option key={e.id} value={e.id}>{e.full_name}</option>)}
-            </select>}
-          </div>
-          <ExpandSearch query={query} change={q => { setQuery(q); setSelected() }}/>
-        </>}
+        <h1>{space ? space.key + ' · ' + space.name : 'All operations'}</h1>
+        {active && <span className="pill">{active.name} · Active</span>}
         <Refresh {...{ refresh, refreshing }}/>
       </div>
+      <LayoutGroup id="space-tabs">
+        <div className="spaceTabs">{tabs.map(name => <button key={name} aria-current={name === view ? 'page' : undefined}
+          onClick={() => navigate(name)}><span>{name}</span>
+          {view === name && <motion.i layoutId="underline" transition={glide}/>}
+        </button>)}</div>
+      </LayoutGroup>
       {error && !modal && <p role="alert">{error}</p>}
-      {isInitialLoading ? <div aria-label="Loading workspace" className="loading animate-pulse">
+      {notice && <div className="completion" role="status">{notice}</div>}
+      {initial ? <div aria-label="Loading workspace" className="loading animate-pulse">
         {[1,2,3,4].map(i => <div key={i}/>)}</div> :
         <div className="content">
-          {taskView && <Tickets list={view === 'List'} tasks={visible} selected={task?.id}
-            inspect={setSelected} {...{ busy, update }}/>}
-          {dock && inspector && <aside className="inspector">{inspector}</aside>}
-          {view === 'List' && (isAdmin ? <Team compact {...team}/> : <MyWorkload profile={profile} tasks={tasks}/>)}
-          {view === 'Team capacity' && <Team {...team}/>}
-          {view === 'Analytics' && <Analytics report={data?.analytics} error={data?.analyticsError}
-            openEmployee={id => {
-              resetFilters(allTasks)
-              setAssignee(String(id))
-              navigate('List')
-            }}
-            openTeam={() => navigate('Team capacity')}/>}
-          {view === 'Audit log' && <section className="history">
-            <Audit logs={data?.logs || []} filter={auditFilter} change={setAuditFilter}/></section>}
+          {view === home && (admin
+            ? <Summary tasks={scoped} {...{ active, now, attention, chooseSpace, scope }} {...ticket}/>
+            : <Personal tasks={scoped} {...ticket}>{workload}</Personal>)}
+          {view === 'Backlog & Sprints' && <Planning sprints={relevant} tasks={scoped} active={globalSprint}
+            now={now} create={() => setDrawer('sprint')} run={run} {...ticket}/>}
+          {(view === board || view === list) && <section className="taskView">
+            <div className="facts"><h2>{filter} <code>{visible.length}</code></h2>
+              {listSprint && <button className="quiet" onClick={() => setListSprint('')}>
+                {sprints.find(s => String(s.id) === listSprint)?.name}<X/></button>}
+              {admin && <select aria-label="Assignee" value={assignee} onChange={e => setAssignee(e.target.value)}>
+                <option value="">All assignees</option>
+                {employees.map(e => <option key={e.id} value={e.id}>{e.full_name}</option>)}
+              </select>}
+            </div>
+            <Tickets list={view === list} tasks={visible} filter={filter} {...ticket}/>
+          </section>}
+          {view === 'My workload' && workload}
+          {view === 'Capacity' && <Team employees={employees.filter(matches)} tasks={scoped} {...{ busy, inspect }}
+            availability={e => run('availability', () => api.updateEmployeeAvailability(e.id, !e.is_available))}/>}
+          {view === 'Analytics' && <section className="reports">
+            <div className="facts">
+              <SpaceSelect spaces={spaces} value={scope} change={id => filterAnalytics(id, reportSprint)} placeholder="All spaces"/>
+              <SprintSelect sprints={sprints} value={reportSprint} change={id => filterAnalytics(scope, id)} placeholder="All sprints"/>
+              {pendingReport && <span role="status">Updating report…</span>}
+            </div>
+            {!report && !error && !data?.reportErrors?.[scope] && (refreshing || pendingReport)
+              ? <p role="status">Loading report…</p>
+              : <Analytics report={report} error={data?.reportErrors?.[scope]} matches={matches} openTeam={() => navigate('Capacity')}
+              openEmployee={id => { navigate(list); search(''); setAssignee(String(id)); setListSprint(reportSprint) }}/>}
+          </section>}
+          {view === 'Audit log' && <section className="history"><Audit logs={logs.filter(log =>
+            [log.actor, log.details, log.event_type].join(' ').toLowerCase().includes(term))}
+            filter={auditFilter} change={setAuditFilter}/></section>}
         </div>}
-      {!modal && confirmation}
     </main>
-    <AnimatePresence>{modal && <Drawer key={drawer || 'inspect'} kind={drawer} close={close}>
+    {!compact && inspector && <aside key={task.id} className="ticketDock" aria-label="Ticket inspector">{inspector}</aside>}
+    <AnimatePresence>{modal && <Drawer key={drawer || 'inspect'} kind={drawer === 'sprint' ? 'create' : drawer} close={close}>
       {error && drawer !== 'navigation' && <p role="alert">{error}</p>}
-      {!drawer && confirmation}
-      {drawer === 'navigation' ? sidebar : drawer === 'create' ? <Intake {...{ submit, stage, close }}/> : inspector}
+      {drawer === 'navigation' ? sidebar : drawer === 'create'
+        ? <Intake {...{ stage, close, spaces }} sprints={open} submit={(values, fast) =>
+          run('create', () => fast ? api.create(values) : api.createBacklogTask(values))}/>
+        : drawer === 'sprint' ? <><PanelTitle close={close}>New sprint</PanelTitle>
+          <SprintForm {...{ spaces, scope, busy }} submit={values => run('sprint', () => api.createSprint(values))}/></>
+        : <>{notice && <p role="status" className="approvedNotice">{notice}</p>}{inspector}</>}
     </Drawer>}</AnimatePresence>
   </>
 }

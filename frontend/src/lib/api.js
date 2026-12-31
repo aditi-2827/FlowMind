@@ -41,6 +41,17 @@ async function request(path, { method = 'GET', body, publicRoute = false, signal
   return data
 }
 
+function filtered(path, params = {}) {
+  const query = new URLSearchParams()
+  for (const [key, value] of Object.entries(params)) {
+    if (value != null && value !== '') query.set(key, value)
+  }
+  return request(query.size ? path + '?' + query : path)
+}
+
+const post = (path, body) => request(path, { method: 'POST', body })
+const patch = (path, body) => request(path, { method: 'PATCH', body })
+
 export const api = {
   health: () => request('/', { publicRoute: true, signal: AbortSignal.timeout(5000) }),
   signup: body => request('/auth/signup', { method: 'POST', publicRoute: true, body }),
@@ -51,11 +62,25 @@ export const api = {
     localStorage.setItem(key, JSON.stringify({ username, token: data.access_token }))
     window.dispatchEvent(new Event('flowmind-session'))
   },
-  tasks: () => request('/tasks'),
+  getTasks: params => filtered('/tasks', params),
+  getSpaces: () => request('/spaces'),
+  getSprints: () => request('/sprints'),
+  createSprint: body => post('/sprints', body),
+  startSprint: id => post('/sprints/' + id + '/start'),
+  completeSprint: id => post('/sprints/' + id + '/complete'),
+  createBacklogTask: body => post('/tasks/backlog', body),
+  moveTaskSprint: (id, sprintId) => patch('/tasks/' + id + '/sprint', { sprint_id: sprintId }),
+  updateTaskBlocker: (id, body) => patch('/tasks/' + id + '/blocker', body),
+  reassignTask: (id, body) => patch('/tasks/' + id + '/reassign', body),
+  updateEmployeeAvailability: (id, isAvailable) => patch('/employees/' + id + '/availability', { is_available: isAvailable }),
+  getTaskComments: id => request('/tasks/' + id + '/comments'),
+  addTaskComment: (id, body) => post('/tasks/' + id + '/comments', { body }),
+  getTaskActivity: id => request('/tasks/' + id + '/activity'),
+  getNotifications: () => request('/notifications'),
   getMe: () => request('/auth/me'),
-  getAnalytics: () => request('/analytics'),
+  getAnalytics: params => filtered('/analytics', params),
   employees: () => request('/employees'),
   logs: () => request('/audit-logs?limit=50'),
   create: body => request('/tasks/create-and-assign', { method: 'POST', body }),
-  update: (id, status) => request('/tasks/' + id + '/status', { method: 'PATCH', body: { status } }),
+  updateTaskStatus: (id, status, note) => patch('/tasks/' + id + '/status', { status, note }),
 }

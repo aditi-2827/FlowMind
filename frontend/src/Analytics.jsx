@@ -85,7 +85,7 @@ function Performance({ rows, openEmployee }) {
   </section>
 }
 
-export default function Analytics({ report, error, openTeam, openEmployee }) {
+export default function Analytics({ report, error, openTeam, openEmployee, matches }) {
   if (!report) return <p role="alert">Analytics unavailable. {error} Try Refresh.</p>
   const { task_counts: counts, delivery_metrics: delivery, duration_accuracy: duration,
     workload_summary: team, tier_distribution: tiers } = report
@@ -124,6 +124,9 @@ export default function Analytics({ report, error, openTeam, openEmployee }) {
         <code>{count} · {counts.total ? (100 * count / counts.total).toFixed(1) + '%' : '—'}</code>
       </div>)}
       <dl>
+        <Metric label="Backlog" value={counts.backlog}/>
+        <Metric label="In review" value={counts.in_review}/>
+        <Metric label="Blocked active" value={counts.blocked_active}/>
         <Metric label="Assigned" value={counts.assigned}/>
         <Metric label="In progress" value={counts.in_progress}/>
         <Metric label="Completed" value={counts.completed}/>
@@ -141,6 +144,6 @@ export default function Analytics({ report, error, openTeam, openEmployee }) {
       </dl>
       <button className="quiet justify-self-start" onClick={openTeam}>Team capacity<ArrowRight/></button>
     </section>
-    <Performance rows={report.per_employee ?? []} openEmployee={openEmployee}/>
+    <Performance rows={(report.per_employee ?? []).filter(matches)} openEmployee={openEmployee}/>
   </div>
 }

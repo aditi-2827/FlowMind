@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react'
 import { createRoot } from 'react-dom/client'
 import { AnimatePresence, motion, MotionConfig } from 'framer-motion'
-import { ArrowRight, ChevronDown, Eye, EyeOff, LogOut, Moon, Plus, Sun } from 'lucide-react'
+import { ArrowRight, Bell, PanelLeft, Search, Eye, EyeOff, LogOut, Moon, Plus, Sun } from 'lucide-react'
 import { api, session, signOut } from './lib/api'
 import { Initials } from './Panels'
 import Workspace from './Workspace'
@@ -11,10 +11,12 @@ import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 
-function Navbar({ user, children, newTask, stage, connected }) {
+function Navbar({ user, newTask, connected, toggleSidebar, expanded, query, search, inbox, inspect }) {
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
   const [publicHealth, setHealth] = useState(null)
   const health = user ? connected : publicHealth
+  const [alerts, setAlerts] = useState(false)
+  const bell = useRef(null)
   const [open, setOpen] = useState(false)
   const menu = useRef(null)
   const trigger = useRef(null)
@@ -29,6 +31,7 @@ function Navbar({ user, children, newTask, stage, connected }) {
   useEffect(() => {
     function outside(e) {
       if (!menu.current?.contains(e.target)) setOpen(false)
+      if (!bell.current?.contains(e.target)) setAlerts(false)
     }
     document.addEventListener('pointerdown', outside)
     return () => document.removeEventListener('pointerdown', outside)
@@ -40,8 +43,9 @@ function Navbar({ user, children, newTask, stage, connected }) {
     setDark(!dark)
   }
   const healthLabel = health === null ? 'Checking API' : health ? 'API online' : 'API offline'
-  return <header className={user ? "navbar shell" : "navbar"}>
+  return <header className={user ? "navbar global" : "navbar"}>
     <nav className={user ? 'flex items-center gap-4' : 'wrap flex items-center gap-4'}>
+      {user && <button aria-label="Toggle sidebar" aria-expanded={expanded} onClick={toggleSidebar}><PanelLeft/></button>}
       <div className="brand flex items-center gap-2">
         <svg width="32" height="32" viewBox="0 0 32 32" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="3.5">
           {[0, 7, 14].map(y => <path key={y} transform={'translate(0 '+y+')'} d="M1 12 H7 C15 12 15 4 23 4 H31"/>)}
@@ -50,9 +54,26 @@ function Navbar({ user, children, newTask, stage, connected }) {
       <span className="health pill" role="status" aria-label={healthLabel} title={healthLabel}>
         <i className={health ? 'dot live' : 'dot'}/><span>{healthLabel}</span>
       </span>
-      {user?.role === 'admin' && <button className="primary newTask" disabled={stage !== 'idle'} onClick={newTask}>
-        <Plus/>Create task<kbd>C</kbd></button>}
-      {children}
+      {user && <>
+        <label className="globalSearch"><Search/><input type="search" aria-label="Global search"
+          placeholder="Search tasks or people" value={query} onChange={e => search(e.target.value)}/></label>
+        {user.role === 'admin' && <button className="primary newTask" aria-label="Create" onClick={newTask}>
+          <Plus/><span>Create</span></button>}
+        <div className="relative bell ml-auto" ref={bell} onKeyDown={e => { if (e.key === 'Escape') setAlerts(false) }}>
+          <button aria-label="Notifications" aria-expanded={alerts} onClick={() => setAlerts(!alerts)}>
+            <Bell/>{inbox.count > 0 && <code>{inbox.count}</code>}
+          </button>
+          <AnimatePresence>{alerts && <motion.section className="card inbox"
+            initial={{ opacity: 0, scale: .96 }} animate={{ opacity: 1, scale: 1 }}
+            exit={{ opacity: 0, scale: .96 }} transition={{ duration: .14 }}>
+            <h2>Inbox</h2>
+            {!inbox.items.length && <p>No current alerts.</p>}
+            {inbox.items.map(item => <button key={item.id} onClick={() => { setAlerts(false); inspect(item.task_id) }}>
+              <span><code>FM-{item.task_id}</code> {item.title}</span><span>{item.message}</span>
+            </button>)}
+          </motion.section>}</AnimatePresence>
+        </div>
+      </>}
       <motion.button className="pill theme ml-auto" aria-label="Toggle dark mode" aria-pressed={dark}
         whileTap={{ scaleX: 1.08, scaleY: .88 }} onClick={toggle}>
         {dark ? <Sun/> : <Moon/>}<span>{dark ? 'Light' : 'Dark'}</span>
@@ -62,15 +83,15 @@ function Navbar({ user, children, newTask, stage, connected }) {
       }} onKeyDown={e => { if (e.key === 'Escape') { setOpen(false); trigger.current.focus() } }}>
         <button className="user" aria-label={user.username} ref={trigger} onClick={() => setOpen(!open)} aria-expanded={open}>
           <Initials name={user.full_name}/>
-          <span className="identity"><span className="truncate">{user.full_name}</span>
+          <span className="identity">
             <span className="pill">{user.role === 'admin' ? 'Admin' : 'Employee'}</span>
-          </span><ChevronDown/>
+          </span>
         </button>
         <AnimatePresence>{open && <motion.div className="menu card"
-          style={{ transformOrigin: `${(trigger.current?.offsetWidth || 0) / 2}px calc(100% + 8px)` }}
+          style={{ transformOrigin: `calc(100% - ${(trigger.current?.offsetWidth || 0) / 2}px) -8px` }}
           initial={{ opacity: 0, scale: .93, y: -8 }} animate={{ opacity: 1, scale: 1, y: 0 }}
           exit={{ opacity: 0, scale: .95, y: -8 }}>
-          <button onClick={() => { setOpen(false); signOut() }}><LogOut/>Sign out</button>
+          <p className="p-2">{user.full_name}</p><button onClick={() => { setOpen(false); signOut() }}><LogOut/>Sign out</button>
         </motion.div>}</AnimatePresence>
       </div>}
 

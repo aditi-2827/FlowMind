@@ -1,6 +1,6 @@
-import { useRef, useState } from 'react'
+import { useMemo } from 'react'
 import { motion } from 'framer-motion'
-import { ChevronDown, Search, RefreshCw, X, LoaderCircle } from 'lucide-react'
+import { ChevronDown, MessageSquare, RefreshCw, LoaderCircle } from 'lucide-react'
 
 import { Deadline, timestamp } from './Deadline'
 
@@ -16,41 +16,24 @@ function Tabs({ options, value, change }) {
   </div>
 }
 
-export const statuses = { assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', unassigned: 'Escalated' }
+export const statuses = { backlog: 'Backlog', in_review: 'In review', assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', unassigned: 'Escalated' }
 
 export function Badge({ label }) {
   return <span className="pill badge" data-label={label}><i aria-hidden="true"/>{label}</span>
 }
 
-export function ExpandSearch({ query, change }) {
-  const [expanded, setExpanded] = useState(Boolean(query))
-  const input = useRef(null)
-  function open() {
-    setExpanded(true)
-    input.current.focus()
-  }
-  return <motion.div className="search" initial={false} animate={{ width: expanded || query ? 264 : 36 }}
-    onBlur={e => { if (!query && !e.currentTarget.contains(e.relatedTarget)) setExpanded(false) }}
-    onKeyDown={e => {
-      if (e.key === 'Escape') { change(''); setExpanded(false); e.target.blur() }
-    }}>
-    <button aria-label="Search tasks" onFocus={open} onClick={open} tabIndex={expanded ? -1 : 0}><Search/></button>
-    <input ref={input} aria-label="Search queue" tabIndex={expanded ? 0 : -1}
-      placeholder="Title, category or assignee" value={query} onChange={e => change(e.target.value)}
-      onFocus={() => setExpanded(true)}/>
-    {query && <button aria-label="Clear search" onClick={() => { change(''); input.current.focus() }}><X/></button>}
-  </motion.div>
-}
-
-
-export function Actions({ task, busy, update, detailed }) {
-  if (!['assigned', 'in_progress'].includes(task.status)) return null
-  const pending = busy?.id === task.id ? busy.status : null
+export function Actions({ task, busy, update, admin }) {
+  if (task.status === 'in_review' && !admin) return <span className="pill">Awaiting review</span>
+  const action = {
+    assigned: ['Start work', 'in_progress'],
+    in_progress: ['Submit for review', 'in_review'],
+    in_review: ['Approve', 'completed'],
+  }[task.status]
+  if (!action) return null
   return <div className="actions" onClick={e => e.stopPropagation()}>
-    {task.status === 'assigned' && <button className="quiet" disabled={!!busy} onClick={() => update(task.id, 'in_progress')}>
-      {pending === 'in_progress' && <LoaderCircle className="animate-spin"/>}{detailed ? 'Start progress' : 'Start'}</button>}
-    <button className="quiet" disabled={!!busy} onClick={() => update(task.id, 'completed')}>
-      {pending === 'completed' && <LoaderCircle className="animate-spin"/>}{detailed ? 'Mark completed' : 'Complete'}</button>
+    <button className="quiet" disabled={!!busy} onClick={() => update(task.id, action[1])}>
+      {busy === 'task-' + task.id && <LoaderCircle className="animate-spin"/>}{action[0]}
+    </button>
   </div>
 }
 
@@ -86,35 +69,47 @@ export function Initials({ name }) {
   return <span className="initials" title={name}>{(parts[0][0] + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase()}</span>
 }
 
-export function Tickets({ list, tasks, selected, inspect, busy, update }) {
-  const order = ['assigned', 'in_progress', 'completed']
-  if (list) order.push('unassigned')
-  else order.unshift('unassigned')
+export function Ticket({ task: t, inspect, spaces, selected, list = true, children, ...actions }) {
+  const name = t.assigned_employee?.full_name
+  const space = spaces.find(s => s.id === t.space_id)
+  return <article className={'ticket' + (selected === t.id ? ' chosen' : '')} onClick={() => inspect(t.id)}>
+    <code>FM-{t.id}</code>
+    <span className="ticketMeta">
+      <span className="tag capitalize">{t.work_type}</span>
+      {space && <code>{space.key}</code>}
+      {t.is_blocked && <span className="pill">Blocked</span>}
+      {t.comment_count > 0 && <span className="flex items-center gap-1"><MessageSquare/>{t.comment_count}</span>}
+    </span>
+    <button className="subject" aria-pressed={selected === t.id}>{t.title}</button>
+    <Badge label={t.predicted_tier}/>
+    <span className="timing"><code>{Math.round(t.estimated_minutes)}m</code><Deadline task={t}/></span>
+    <span className="owner">{name ? <><Initials name={name}/>{list && name}</> : statuses[t.status]}</span>
+    {children || <Actions task={t} {...actions}/>}
+  </article>
+}
+
+export function Tickets({ list, tasks, filter, ...props }) {
+  const groups = useMemo(() => {
+    const result = { assigned: [], in_progress: [], in_review: [], completed: [] }
+    for (const task of tasks) (result[task.status] ??= []).push(task)
+    return result
+  }, [tasks])
+  const order = ['assigned', 'in_progress', 'in_review', 'completed']
+  if (props.admin && (groups.unassigned || filter === 'Escalated')) order.unshift('unassigned')
+  if (list && props.admin) order.unshift('backlog')
   return <div className={list ? 'groups' : 'board'}>
     {order.map(status => {
-      const group = tasks.filter(t => t.status === status)
+      const group = groups[status] || []
       return <details key={status} open className="lane">
         <summary><ChevronDown/>{statuses[status]} <code>{group.length}</code></summary>
         {!group.length && <p className="vacant">No tasks</p>}
-        {group.map(t => {
-          const name = t.assigned_employee?.full_name
-          return <article key={t.id} className={'ticket' + (selected === t.id ? ' chosen' : '')}
-            onClick={() => inspect(t.id)}>
-            <code>FM-{t.id}</code>
-            <button className="subject" aria-pressed={selected === t.id}>{t.title}</button>
-            <span className="tag">{t.category || 'Uncategorized'}</span>
-            <Badge label={t.predicted_tier}/>
-            <span className="timing"><code>{Math.round(t.estimated_minutes)}m</code><Deadline task={t}/></span>
-            <span className="owner">{name ? <><Initials name={name}/>{list && name}</> : 'Unassigned'}</span>
-            {list && <Actions {...{ task: t, busy, update }}/>}
-          </article>
-        })}
+        {group.map(t => <Ticket key={t.id} task={t} list={list} {...props}/>)}
       </details>
     })}
   </div>
 }
 
-export function Team({ employees, loading, tasks, inspect, compact = false }) {
+export function Team({ employees, loading, tasks, inspect, availability, busy, compact = false }) {
   return <section className={compact ? 'capacity' : 'roster'}>
     {compact && <h2>Team capacity</h2>}
     <Table view="Team capacity" loading={loading} empty="No employees found.">
@@ -126,7 +121,9 @@ export function Team({ employees, loading, tasks, inspect, compact = false }) {
       return <tr key={e.id} className={e.is_available ? '' : 'unavailable'}>
         <td><strong>{e.full_name}</strong><p>@{e.username}</p></td>
         <td><span className="pill capitalize">{e.skill_tier}</span></td>
-        <td><span className={e.is_available ? 'pill' : 'pill muted'}>{e.is_available ? 'Available' : 'Unavailable'}</span></td>
+        <td><button className={e.is_available ? 'pill' : 'pill muted'} role="switch"
+          aria-checked={e.is_available} disabled={!!busy} onClick={() => availability(e)}>
+          {e.is_available ? 'Available' : 'Unavailable'}</button></td>
         <td><div className="flex flex-wrap gap-1">{e.specializations ?
           e.specializations.split(',').map((tag,i) => <span className="tag" key={i}>{tag.trim()}</span>) : '—'}</div></td>
         <td><div className="flex flex-wrap gap-1">{tasks.filter(t => t.assigned_employee?.id === e.id && t.status !== 'completed')
