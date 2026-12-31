@@ -1,6 +1,6 @@
 import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
-import { ListChecks, Users, History, Search, RefreshCw, X, LoaderCircle } from 'lucide-react'
+import { ChevronDown, Search, RefreshCw, X, LoaderCircle } from 'lucide-react'
 
 export function timestamp(value) {
   if (!value) return 'Time unavailable'
@@ -8,23 +8,19 @@ export function timestamp(value) {
   return new Date(utc).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
 }
 
-const icons = { Tasks: ListChecks, 'Team capacity': Users, 'Audit log': History }
-
-export function Tabs({ options, value, change, navigation = false, audit = false }) {
-  const layoutId = navigation ? 'nav-tab' : audit ? 'audit-filter-tab' : 'task-status-tab'
-  return <div className="tabs" role="group" aria-label={navigation ? 'Workspace' : audit ? 'Audit filter' : 'Task status'}>
+function Tabs({ options, value, change }) {
+  return <div className="tabs" role="group" aria-label="Audit filter">
     {options.map(option => {
-      const Icon = navigation && icons[option]
       return <button key={option} title={option} aria-label={option} aria-pressed={option === value}
         onClick={() => change(option)}>
-        {option === value && <motion.span layoutId={layoutId} className="slider"/>}
-        {Icon && <Icon/>}<span className="tabName">{option}</span>
+        {option === value && <motion.span layoutId="audit-filter-tab" className="slider"/>}
+        <span className="tabName">{option}</span>
       </button>
     })}
   </div>
 }
 
-export const statuses = { assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', unassigned: 'Unassigned' }
+export const statuses = { assigned: 'Assigned', in_progress: 'In progress', completed: 'Completed', unassigned: 'Escalated' }
 
 export function Badge({ label }) {
   return <span className="pill badge" data-label={label}><i aria-hidden="true"/>{label}</span>
@@ -51,14 +47,14 @@ export function ExpandSearch({ query, change }) {
 }
 
 
-export function Actions({ task, busy, update }) {
+export function Actions({ task, busy, update, detailed }) {
   if (!['assigned', 'in_progress'].includes(task.status)) return null
   const pending = busy?.id === task.id ? busy.status : null
   return <div className="actions" onClick={e => e.stopPropagation()}>
     {task.status === 'assigned' && <button className="quiet" disabled={!!busy} onClick={() => update(task.id, 'in_progress')}>
-      {pending === 'in_progress' && <LoaderCircle className="animate-spin"/>}Start</button>}
+      {pending === 'in_progress' && <LoaderCircle className="animate-spin"/>}{detailed ? 'Start progress' : 'Start'}</button>}
     <button className="quiet" disabled={!!busy} onClick={() => update(task.id, 'completed')}>
-      {pending === 'completed' && <LoaderCircle className="animate-spin"/>}Complete</button>
+      {pending === 'completed' && <LoaderCircle className="animate-spin"/>}{detailed ? 'Mark completed' : 'Complete'}</button>
   </div>
 }
 
@@ -69,8 +65,7 @@ export function Refresh({ refresh, refreshing }) {
 }
 
 const columns = {
-  Tasks: ['ID', 'Task', 'Tier', 'Estimate', 'Assignee', 'Status', 'Actions'],
-  'Team capacity': ['Employee', 'Skill tier', 'Availability', 'Specializations', 'Workload', 'Utilization'],
+  'Team capacity': ['Employee', 'Skill tier', 'Availability', 'Specializations', 'Active tasks', 'Workload', 'Utilization'],
   'Audit log': ['Timestamp (UTC)', 'Event', 'Actor', 'Details'],
 }
 
@@ -90,23 +85,43 @@ function Table({ view, loading, empty, children }) {
   </div>
 }
 
-export function Queue({ tasks, loading, selected, inspect, busy, update, filtered }) {
-  return <Table view="Tasks" loading={loading} empty={filtered ? 'No tasks match these filters.' : 'No tasks yet. Use New task to create one.'}>
-    {tasks.map(t => <tr key={t.id} className={selected === t.id ? 'selected' : ''} onClick={() => inspect(t.id)}>
-      <td><code>#{t.id}</code></td>
-      <td><button className="taskTitle" aria-pressed={selected === t.id}>{t.title}</button>
-        <span className="tag">{t.category || 'Uncategorized'}</span></td>
-      <td><Badge label={t.predicted_tier}/></td>
-      <td><code title={t.estimated_minutes + ' minutes'}>{Math.round(t.estimated_minutes)}m</code></td>
-      <td>{t.assigned_employee?.full_name || 'Unassigned'}</td>
-      <td><Badge label={statuses[t.status]}/></td>
-      <td><Actions task={t} busy={busy} update={update}/></td>
-    </tr>)}
-  </Table>
+export function Initials({ name }) {
+  const parts = name.trim().split(/\s+/)
+  return <span className="initials" title={name}>{(parts[0][0] + (parts.length > 1 ? parts.at(-1)[0] : '')).toUpperCase()}</span>
 }
 
-export function Team({ employees, loading }) {
-  return <Table view="Team capacity" loading={loading} empty="No employees found.">
+export function Tickets({ list, tasks, selected, inspect, busy, update }) {
+  const order = ['assigned', 'in_progress', 'completed']
+  if (list) order.push('unassigned')
+  else order.unshift('unassigned')
+  return <div className={list ? 'groups' : 'board'}>
+    {order.map(status => {
+      const group = tasks.filter(t => t.status === status)
+      return <details key={status} open className="lane">
+        <summary><ChevronDown/>{statuses[status]} <code>{group.length}</code></summary>
+        {!group.length && <p className="vacant">No tasks</p>}
+        {group.map(t => {
+          const name = t.assigned_employee?.full_name
+          return <article key={t.id} className={'ticket' + (selected === t.id ? ' chosen' : '')}
+            onClick={() => inspect(t.id)}>
+            <code>FM-{t.id}</code>
+            <button className="subject" aria-pressed={selected === t.id}>{t.title}</button>
+            <span className="tag">{t.category || 'Uncategorized'}</span>
+            <Badge label={t.predicted_tier}/>
+            <code>{Math.round(t.estimated_minutes)}m</code>
+            <span className="owner">{name ? <><Initials name={name}/>{list && name}</> : 'Unassigned'}</span>
+            {list && <Actions {...{ task: t, busy, update }}/>}
+          </article>
+        })}
+      </details>
+    })}
+  </div>
+}
+
+export function Team({ employees, loading, tasks, inspect, compact = false }) {
+  return <section className={compact ? 'capacity' : 'roster'}>
+    {compact && <h2>Team capacity</h2>}
+    <Table view="Team capacity" loading={loading} empty="No employees found.">
     {employees.map(e => {
       const used = e.current_workload_minutes
       const capacity = e.daily_capacity_minutes
@@ -118,6 +133,8 @@ export function Team({ employees, loading }) {
         <td><span className={e.is_available ? 'pill' : 'pill muted'}>{e.is_available ? 'Available' : 'Unavailable'}</span></td>
         <td><div className="flex flex-wrap gap-1">{e.specializations ?
           e.specializations.split(',').map((tag,i) => <span className="tag" key={i}>{tag.trim()}</span>) : '—'}</div></td>
+        <td><div className="flex flex-wrap gap-1">{tasks.filter(t => t.assigned_employee?.id === e.id && t.status !== 'completed')
+          .map(t => <button className="chip" key={t.id} onClick={() => inspect(t.id)}><code>FM-{t.id}</code></button>)}</div></td>
         <td><code>{used} / {capacity}m</code></td>
         <td><div className={near ? 'usage near' : 'usage'}>
           <div className="track"><div style={{ width: Math.min(100, percent ?? 0) + '%' }}/></div>
@@ -126,7 +143,7 @@ export function Team({ employees, loading }) {
         </div></td>
       </tr>
     })}
-  </Table>
+  </Table></section>
 }
 
 function summary(log) {
@@ -134,7 +151,7 @@ function summary(log) {
   try { details = JSON.parse(log.details) } catch { return log.details }
   if (!details || typeof details !== 'object') return log.details
   const transition = details.new_status && statuses[details.old_status] + ' → ' + statuses[details.new_status]
-  return [details.task_id && '#' + details.task_id, details.title, transition,
+  return [details.task_id && 'FM-' + details.task_id, details.title, transition,
     details.predicted_tier, details.estimated_minutes && details.estimated_minutes + ' min',
     details.assigned_employee_id && 'Employee #' + details.assigned_employee_id,
     log.event_type === 'TASK_ESCALATED' && details.assignment_reason].filter(Boolean).join(' · ') || log.details
@@ -155,7 +172,7 @@ export function Audit({ logs, loading, filter, change }) {
   const visible = logs.filter(log => filter === 'All' || (filter === 'Auth'
     ? /^(USER|AUTH)_/.test(log.event_type) : /^(TASK|ML)_/.test(log.event_type)))
   return <>
-    <div className="toolbar"><Tabs audit options={['All', 'Tasks', 'Auth']} value={filter} change={change}/></div>
+    <div className="toolbar"><Tabs options={['All', 'Tasks', 'Auth']} value={filter} change={change}/></div>
     <Table view="Audit log" loading={loading} empty="No matching audit entries.">
     {visible.map(log => <tr key={log.id}>
       <td><code>{timestamp(log.timestamp).replace(' UTC','')}</code></td>
