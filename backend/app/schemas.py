@@ -67,6 +67,9 @@ class TaskOut(BaseModel):
     assigned_employee: Optional[AssignedEmployeeSummary] = None
     assignment_reason: str
     created_at: datetime
+    started_at: datetime | None = None
+    completed_at: datetime | None = None
+    actual_minutes: float | None = None
 
 
 class TaskCreateAssignResponse(TaskOut):
@@ -78,5 +81,82 @@ class EmployeeOut(AssignedEmployeeSummary):
     is_available: bool
 
 
+class UserProfile(EmployeeOut):
+    role: Literal["admin", "employee"]
+
+
 class TaskStatusUpdate(BaseModel):
     status: str = Field(description="assigned, in_progress or completed")
+
+
+class TaskCounts(BaseModel):
+    total: int
+    assigned: int
+    in_progress: int
+    completed: int
+    unassigned: int
+    overdue_active: int
+
+
+class DeliveryMetrics(BaseModel):
+    on_time_completed: int
+    late_completed: int
+    on_time_rate_pct: float | None
+    avg_confidence_pct: float | None
+
+
+class DurationComparison(BaseModel):
+    task_id: int
+    title: str
+    predicted_tier: str
+    estimated_minutes: float
+    actual_minutes: float
+    on_time: bool
+    completed_at: AwareDatetime
+
+
+class DurationAccuracy(BaseModel):
+    avg_estimated_minutes: float | None
+    avg_actual_minutes: float | None
+    mae_minutes: float | None
+    predicted_vs_actual: list[DurationComparison]
+
+
+class TierCount(BaseModel):
+    tier: str
+    count: int
+
+
+class WorkloadSummary(BaseModel):
+    avg_utilization_pct: float | None
+    available_employees: int
+    unavailable_employees: int
+    near_capacity_employees: int
+
+
+class EmployeeAnalytics(BaseModel):
+    employee_id: int
+    username: str
+    full_name: str
+    skill_tier: str
+    is_available: bool
+    current_workload_minutes: int
+    daily_capacity_minutes: int
+    utilization_pct: float
+    assigned_count: int
+    completed_count: int
+    overdue_active_count: int
+    on_time_completed: int
+    late_completed: int
+    on_time_rate_pct: float | None
+    avg_estimated_minutes: float | None
+    avg_actual_minutes: float | None
+
+
+class AnalyticsResponse(BaseModel):
+    per_employee: list[EmployeeAnalytics]
+    task_counts: TaskCounts
+    delivery_metrics: DeliveryMetrics
+    duration_accuracy: DurationAccuracy
+    tier_distribution: list[TierCount]
+    workload_summary: WorkloadSummary

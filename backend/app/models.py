@@ -33,6 +33,9 @@ class Task(Base):
     assigned_employee_id = Column(Integer, ForeignKey("employees.id"), nullable=True)
     assignment_reason = Column(String, nullable=False)
     created_at = Column(DateTime, default=lambda: datetime.now(timezone.utc), nullable=False)
+    started_at = Column(DateTime, nullable=True)
+    completed_at = Column(DateTime, nullable=True)
+    actual_minutes = Column(Float, nullable=True)
 
     assigned_employee = relationship("Employee")
 

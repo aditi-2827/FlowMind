@@ -40,3 +40,9 @@ def get_current_employee(token: str = Depends(oauth2_scheme), db: Session = Depe
     if not employee:
         raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail="Employee not found")
     return employee
+
+
+def require_admin(employee: Employee = Depends(get_current_employee)) -> Employee:
+    if employee.role != "admin":
+        raise HTTPException(status.HTTP_403_FORBIDDEN, detail="Admin access required")
+    return employee

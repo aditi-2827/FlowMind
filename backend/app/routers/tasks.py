@@ -4,7 +4,7 @@ from datetime import datetime, timezone
 from fastapi import APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
-from ..auth import get_current_employee
+from ..auth import get_current_employee, require_admin
 from ..database import get_db
 from ..models import AuditLog, Employee, Task
 from ..schemas import (
@@ -67,18 +67,28 @@ def estimate_duration(
     return result
 
 
+def as_utc(value: datetime) -> datetime:
+    if value.tzinfo is None:
+        return value.replace(tzinfo=timezone.utc)
+    return value.astimezone(timezone.utc)
+
+
 def _task_out(task: Task) -> TaskOut:
     """Restore UTC offsets omitted by the timezone-naive database columns."""
     result = TaskOut.model_validate(task)
-    result.suggested_deadline_utc = result.suggested_deadline_utc.replace(tzinfo=timezone.utc)
-    result.created_at = result.created_at.replace(tzinfo=timezone.utc)
+    result.suggested_deadline_utc = as_utc(result.suggested_deadline_utc)
+    result.created_at = as_utc(result.created_at)
+    if result.started_at is not None:
+        result.started_at = as_utc(result.started_at)
+    if result.completed_at is not None:
+        result.completed_at = as_utc(result.completed_at)
     return result
 
 
 @router.post("/create-and-assign", response_model=TaskCreateAssignResponse, status_code=201)
 def create_and_assign(
     payload: TaskCreateAssignRequest,
-    current_employee: Employee = Depends(get_current_employee),
+    current_employee: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
 ) -> TaskCreateAssignResponse:
     """Persist the task, workload change and audit event before notifying n8n."""
@@ -96,7 +106,8 @@ def create_and_assign(
 
     # Lock in a consistent order and refresh any employee cached during JWT lookup.
     employees = (
-        db.query(Employee).order_by(Employee.id).populate_existing().with_for_update().all()
+        db.query(Employee).filter(Employee.role != "admin")
+        .order_by(Employee.id).populate_existing().with_for_update().all()
     )
     winner, reason = select_best_employee(
         employees, classification.predicted_tier, estimate.estimated_minutes, payload.category
@@ -144,13 +155,11 @@ def list_tasks(
     current_employee: Employee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ) -> list[TaskOut]:
-    """List all tasks with their assigned employees, newest first."""
-    tasks = (
-        db.query(Task)
-        .options(joinedload(Task.assigned_employee))
-        .order_by(Task.created_at.desc())
-        .all()
-    )
+    """List tasks visible to the signed-in account, newest first."""
+    query = db.query(Task).options(joinedload(Task.assigned_employee))
+    if current_employee.role != "admin":
+        query = query.filter(Task.assigned_employee_id == current_employee.id)
+    tasks = query.order_by(Task.created_at.desc()).all()
     return [_task_out(task) for task in tasks]
 
 
@@ -172,6 +181,8 @@ def update_task_status(
     task = db.query(Task).filter(Task.id == task_id).with_for_update().one_or_none()
     if task is None:
         raise HTTPException(404, "Task not found")
+    if current_employee.role != "admin" and task.assigned_employee_id != current_employee.id:
+        raise HTTPException(403, "Task is not assigned to you")
 
     previous = task.status
     requested = payload.status
@@ -182,7 +193,13 @@ def update_task_status(
     if requested not in STATUS_TRANSITIONS.get(previous, set()) or task.assigned_employee_id is None:
         raise HTTPException(400, f"Cannot change task status from {previous} to {requested}")
 
+    now = datetime.now(timezone.utc)
+    if requested == "in_progress" and task.started_at is None:
+        task.started_at = now.replace(tzinfo=None)
     if requested == "completed":
+        task.completed_at = now.replace(tzinfo=None)
+        base_time = as_utc(task.started_at or task.created_at)
+        task.actual_minutes = round(max((now - base_time).total_seconds() / 60.0, 0.01), 2)
         # Refresh the workload even when JWT authentication already loaded this employee.
         employee = (
             db.query(Employee)

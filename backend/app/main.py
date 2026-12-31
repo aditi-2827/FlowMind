@@ -5,9 +5,10 @@ from pydantic import BaseModel
 from sqlalchemy.orm import Session
 from .database import Base, engine, get_db
 from .models import Employee, AuditLog
-from .auth import hash_password, verify_password, create_access_token, get_current_employee
+from .auth import hash_password, verify_password, create_access_token, get_current_employee, require_admin
 from .routers.tasks import router as tasks_router
-from .schemas import EmployeeOut
+from .routers.analytics import router as analytics_router
+from .schemas import EmployeeOut, UserProfile
 
 Base.metadata.create_all(bind=engine)
 
@@ -23,12 +24,12 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(tasks_router)
+app.include_router(analytics_router)
 
 class SignupRequest(BaseModel):
     username: str
     full_name: str
     password: str
-    role: str = "employee"
     skill_tier: str = "intermediate"
 
 @app.get("/")
@@ -43,12 +44,12 @@ def signup(payload: SignupRequest, db: Session = Depends(get_db)):
     emp = Employee(
         username=payload.username,
         full_name=payload.full_name,
-        role=payload.role,
+        role="employee",
         skill_tier=payload.skill_tier,
         hashed_password=hash_password(payload.password),
     )
     db.add(emp)
-    db.add(AuditLog(event_type="USER_SIGNUP", actor=payload.username, details=f"Registered as {payload.role}"))
+    db.add(AuditLog(event_type="USER_SIGNUP", actor=payload.username, details="Registered as employee"))
     db.commit()
     return {"message": "Employee registered successfully", "username": emp.username}
 
@@ -61,7 +62,13 @@ def login(form_data: OAuth2PasswordRequestForm = Depends(), db: Session = Depend
     token = create_access_token({"sub": emp.username, "role": emp.role})
     db.add(AuditLog(event_type="USER_LOGIN", actor=emp.username, details="JWT access token issued"))
     db.commit()
-    return {"access_token": token, "token_type": "bearer"}
+    return {"access_token": token, "token_type": "bearer", "role": emp.role,
+            "username": emp.username, "full_name": emp.full_name}
+
+
+@app.get("/auth/me", response_model=UserProfile)
+def current_profile(current_emp: Employee = Depends(get_current_employee)):
+    return current_emp
 
 @app.get("/employees/me")
 def get_my_profile(current_emp: Employee = Depends(get_current_employee)):
@@ -75,15 +82,15 @@ def get_my_profile(current_emp: Employee = Depends(get_current_employee)):
 
 @app.get("/employees", response_model=list[EmployeeOut])
 def list_employees(
-    current_emp: Employee = Depends(get_current_employee),
+    current_emp: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
-    return db.query(Employee).order_by(Employee.id).all()
+    return db.query(Employee).filter(Employee.role != "admin").order_by(Employee.id).all()
 
 
 @app.get("/audit-logs")
 def list_audit_logs(
-    current_emp: Employee = Depends(get_current_employee),
+    current_emp: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
     limit: int = Query(50, ge=1),
 ):

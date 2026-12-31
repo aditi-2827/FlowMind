@@ -27,7 +27,10 @@ def select_best_employee(
         raise ValueError("Estimated minutes must be finite and positive.")
 
     tag = category.strip().casefold()
-    available = [e for e in employees if e.is_available is True]
+    available = [
+        e for e in employees
+        if getattr(e, "role", "employee") != "admin" and e.is_available is True
+    ]
     if not available:
         return None, "Escalated: no employee is available."
 
