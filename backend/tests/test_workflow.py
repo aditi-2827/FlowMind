@@ -1,0 +1,197 @@
+"""Workflow integration tests. The portal fixture supplies a private SQLite database."""
+from datetime import datetime, timedelta, timezone
+from types import SimpleNamespace
+from unittest.mock import Mock
+
+import pytest
+
+from backend.tests.test_portal import portal, worker_headers
+
+
+@pytest.fixture
+def workflow(portal, monkeypatch):
+    from backend.app.models import Employee, Space, Task
+    from backend.app.routers import tasks, workflow
+
+    client, sessions, _ = portal
+    with sessions.begin() as db:
+        db.add(Space(id=1, key="ENG", name="Engineering", default_categories="backend,api"))
+        db.add(Space(id=2, key="WEB", name="Web", default_categories="frontend"))
+        db.get(Employee, 2).skill_tier = "senior"
+        db.get(Employee, 1).is_available = False
+        db.get(Task, 1).space_id = 1
+        db.get(Task, 2).assigned_employee_id = 1
+        db.get(Task, 2).space_id = 1
+
+    def classify(title, description, category):
+        return SimpleNamespace(predicted_tier=title, confidence=0.91)
+
+    def estimate(title, description):
+        return SimpleNamespace(estimated_minutes=200, suggested_deadline_utc=datetime.now(timezone.utc) + timedelta(hours=3))
+
+    hook = Mock(return_value=True)
+    monkeypatch.setattr(tasks, "classify_task", classify)
+    monkeypatch.setattr(tasks, "estimate_task_duration", estimate)
+    monkeypatch.setattr(tasks, "trigger_task_webhook", hook)
+    monkeypatch.setattr(workflow, "trigger_task_webhook", hook)
+    return client, sessions, hook
+
+
+def intake(client, tier="Basic", path="backlog", **extra):
+    result = client.post("/tasks/" + path, json={
+        "title": tier, "description": "API issue", "category": "API", "work_type": "bug", **extra,
+    })
+    assert result.status_code == 201, result.text
+    return result.json()
+
+
+def workload(client):
+    return [e["current_workload_minutes"] for e in client.get("/employees").json()]
+
+
+def test_intake_and_scoped_spaces(workflow):
+    client, _, hook = workflow
+    task = intake(client)
+    assert task["space_id"] == 1 and task["sprint_id"] is None
+    assert task["work_type"] == "bug" and task["status"] == "backlog"
+    assert task["confidence_score"] == 0.91 and task["estimated_minutes"] == 200
+    assert task["assigned_employee"] is None and task["suggested_deadline_utc"].endswith("Z")
+    assert workload(client) == [0, 100] and not hook.called
+    assert client.get("/tasks?backlog_only=true&space_id=1").json() == [
+        {k: v for k, v in task.items() if k != "confidence_score"}]
+    assert client.get("/analytics?space_id=1").json()["task_counts"]["backlog"] == 1
+    eng, web = client.get("/spaces").json()
+    assert eng["backlog_count"] == 1 and eng["active_count"] == 2 and web["active_count"] == 0
+    scoped = client.get("/spaces", headers=worker_headers()).json()[0]
+    assert scoped["active_count"] == 1 and scoped["backlog_count"] == 0
+    assert client.get("/audit-logs").json()[0]["event_type"] == "TASK_CREATED_BACKLOG"
+
+
+def test_sprint_priority_capacity_and_rollover(workflow):
+    client, _, hook = workflow
+    first = client.post("/sprints", json={"name": "First"}).json()
+    sid = first["id"]
+    url = f"/sprints/{sid}"
+    low = intake(client)
+    assert client.patch(f"/tasks/{low['id']}/sprint", json={"sprint_id": sid}).status_code == 200
+    high = intake(client, "Critical", sprint_id=sid)
+    assert client.post(url + "/complete").status_code == 400
+    result = client.post(url + "/start").json()
+    assert result["assigned_count"] == result["escalated_count"] == 1
+    assert [t["id"] for t in result["tasks"]] == [high["id"], low["id"]]
+    assert [call.args[0]["event"] for call in hook.call_args_list] == ["TASK_ASSIGNED", "TASK_ESCALATED"]
+    assert workload(client) == [0, 300]
+    assert client.post(url + "/start").status_code == 400
+    second = client.post("/sprints", json={"name": "Second"}).json()
+    assert client.post(f"/sprints/{second['id']}/start").status_code == 400
+    fast = intake(client, path="create-and-assign")
+    assert fast["sprint_id"] == sid and fast["status"] == "unassigned"
+    assert client.patch("/tasks/1/sprint", json={"sprint_id": sid}).status_code == 200
+    assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
+    client.patch(f"/tasks/{high['id']}/blocker", json={"is_blocked": True, "blocker_reason": "Waiting"})
+    summary = client.get("/sprints").json()[0]
+    assert summary["task_counts"]["blocked"] == 1 and summary["total_estimated_minutes"] == 630.7
+    assert client.get(f"/analytics?sprint_id={sid}").json()["task_counts"]["blocked_active"] == 1
+    assert len(client.get(f"/tasks?sprint_id={sid}", headers=worker_headers()).json()) == 2
+    end = client.post(url + "/complete").json()
+    assert end["completed_count"] == 1 and end["rolled_over_count"] == 3
+    assert workload(client) == [0, 69]
+    backlog = client.get("/tasks?backlog_only=true").json()
+    assert len(backlog) == 3
+    assert all(t["sprint_id"] is None and not t["is_blocked"] and not t["assigned_employee"] for t in backlog)
+    assert client.post(url + "/complete").status_code == 400
+    assert client.get("/sprints").json()[0]["id"] == second["id"]
+
+
+def test_review_gate_and_change_request(workflow):
+    client, _, _ = workflow
+    path = "/tasks/1/status"
+
+    def patch(status, **extra):
+        return client.patch(path, headers=worker_headers(), json={"status": status, **extra})
+
+    for state in ("in_progress", "in_review"):
+        denied = patch("completed")
+        assert denied.status_code == 403
+        assert denied.json()["detail"] == "Submit task for review; an admin must approve completion"
+        assert patch(state).status_code == 200
+    assert patch("completed").status_code == patch("in_progress").status_code == 403
+    assert client.get("/analytics").json()["task_counts"]["in_review"] == 1
+    assert client.get("/spaces").json()[0]["in_review_count"] == 1
+    assert "review" in {i["kind"] for i in client.get("/notifications").json()["items"]}
+    note = {"status": "in_progress", "note": "Please add tests"}
+    changed = client.patch(path, json=note).json()
+    assert changed["comment_count"] == 1
+    assert client.get("/tasks/1/comments").json()[0]["body"] == note["note"]
+    assert note["note"] in client.get("/tasks/1/activity").text
+    assert patch("in_review").status_code == 200
+    assert workload(client) == [0, 100]
+    client.patch("/tasks/1/blocker", json={"is_blocked": True, "blocker_reason": "Waiting"})
+    done = client.patch(path, json={"status": "completed"}).json()
+    assert done["actual_minutes"] >= 0.01 and done["completed_at"] and not done["is_blocked"]
+    assert client.patch(path, json={"status": "completed"}).json() == done
+    assert workload(client) == [0, 69]
+
+
+def test_blockers_comments_activity_and_inbox(workflow):
+    from backend.app.models import Task
+
+    client, sessions, _ = workflow
+    worker = worker_headers()
+    with sessions.begin() as db:
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        db.get(Task, 1).created_at = now - timedelta(minutes=90)
+        db.get(Task, 1).suggested_deadline_utc = now + timedelta(minutes=10)
+        db.get(Task, 2).suggested_deadline_utc = now - timedelta(minutes=1)
+    payload = {"is_blocked": True, "blocker_reason": "Waiting for access"}
+    assert client.patch("/tasks/1/blocker", headers=worker, json={"is_blocked": True}).status_code == 400
+    assert client.patch("/tasks/2/blocker", headers=worker, json=payload).status_code == 403
+    assert client.patch("/tasks/1/blocker", headers=worker, json=payload).json()["is_blocked"]
+    for suffix in ("comments", "activity"):
+        assert client.get("/tasks/2/" + suffix, headers=worker).status_code == 403
+    assert client.post("/tasks/2/comments", headers=worker, json={"body": "Hello"}).status_code == 403
+    comment = client.post("/tasks/1/comments", headers=worker, json={"body": "Hello"}).json()
+    assert comment["author_username"] == "worker" and comment["author_role"] == "employee"
+    assert client.get("/tasks/1/comments", headers=worker).json() == [comment]
+    items = client.get("/notifications", headers=worker).json()["items"]
+    assert {i["kind"] for i in items} == {"assigned", "blocked", "due_soon"}
+    assert all(i["task_id"] == 1 for i in items)
+    admin = client.get("/notifications").json()
+    assert admin["count"] == len(admin["items"])
+    assert {"escalated", "blocked", "overdue"} <= {i["kind"] for i in admin["items"]}
+    assert client.patch("/tasks/1/blocker", json={"is_blocked": False}).json()["blocker_reason"] is None
+    events = client.get("/tasks/1/activity", headers=worker).json()
+    assert [e["event_type"] for e in events] == ["TASK_BLOCKED", "TASK_COMMENT_ADDED", "TASK_UNBLOCKED"]
+
+
+def test_reassign_availability_and_release(workflow):
+    client, _, _ = workflow
+    path = "/tasks/1/reassign"
+    payload = {"employee_id": 1, "reason": "Coverage"}
+    assert client.patch(path, json=payload).status_code == 400
+    assert client.patch(path, json={**payload, "employee_id": 10}).status_code == 400
+    assert client.patch(path, json={**payload, "reason": " "}).status_code == 422
+    assert client.patch("/employees/10/availability", json={"is_available": True}).status_code == 400
+    assert client.patch("/employees/1/availability", json={"is_available": True}).json()["is_available"]
+    assert client.patch(path, json=payload).json()["assigned_employee"]["id"] == 1
+    assert workload(client) == [31, 69]
+    assert client.patch("/tasks/1/sprint", json={"sprint_id": None}).json()["status"] == "backlog"
+    assert workload(client) == [0, 69]
+    assert client.patch(path, json=payload).json()["status"] == "assigned"
+    assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
+    assert client.patch(path, json=payload).status_code == 400
+    events = {e["event_type"] for e in client.get("/audit-logs").json()}
+    assert {"TASK_REASSIGNED", "EMPLOYEE_AVAILABILITY_CHANGED"} <= events
+
+
+@pytest.mark.parametrize("method,path,body", [
+    ("post", "/tasks/backlog", {"title": "Basic", "description": "Example"}),
+    ("post", "/sprints", {"name": "Sprint"}),
+    ("post", "/sprints/1/start", None),
+    ("post", "/sprints/1/complete", None),
+    ("patch", "/tasks/1/sprint", {"sprint_id": None}),
+    ("patch", "/tasks/1/reassign", {"employee_id": 1, "reason": "Coverage"}),
+    ("patch", "/employees/1/availability", {"is_available": True}),
+])
+def test_admin_only_actions(workflow, method, path, body):
+    assert workflow[0].request(method, path, json=body, headers=worker_headers()).status_code == 403

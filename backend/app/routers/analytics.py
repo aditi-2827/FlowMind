@@ -20,7 +20,7 @@ def _average(values):
 
 
 def _employee_metrics(employee, tasks, now):
-    active = [t for t in tasks if t.status in ("assigned", "in_progress")]
+    active = [t for t in tasks if t.status in ("assigned", "in_progress", "in_review")]
     completed = [t for t in tasks if t.status == "completed"]
     timed = [t for t in completed if t.completed_at is not None]
     timely = sum(as_utc(t.completed_at) <= as_utc(t.suggested_deadline_utc) for t in timed)
@@ -42,16 +42,22 @@ def _employee_metrics(employee, tasks, now):
 
 @router.get("/analytics", response_model=AnalyticsResponse)
 def analytics(
+    space_id: int | None = None, sprint_id: int | None = None,
     current_employee: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
     """Summarize all tasks. Only recorded completions contribute to delivery rates."""
     now = datetime.now(timezone.utc)
-    tasks = db.query(
-        Task.assigned_employee_id,
+    query = db.query(
+        Task.assigned_employee_id, Task.is_blocked,
         Task.id, Task.title, Task.status, Task.predicted_tier, Task.classification_confidence,
         Task.estimated_minutes, Task.actual_minutes, Task.completed_at, Task.suggested_deadline_utc,
-    ).order_by(Task.completed_at.desc(), Task.id.desc()).all()
+    )
+    if space_id is not None:
+        query = query.filter(Task.space_id == space_id)
+    if sprint_id is not None:
+        query = query.filter(Task.sprint_id == sprint_id)
+    tasks = query.order_by(Task.completed_at.desc(), Task.id.desc()).all()
     employees = db.query(
         Employee.id, Employee.username, Employee.full_name, Employee.skill_tier,
         Employee.is_available, Employee.current_workload_minutes, Employee.daily_capacity_minutes,
@@ -65,7 +71,7 @@ def analytics(
         by_owner[task.assigned_employee_id].append(task)
         deadline = as_utc(task.suggested_deadline_utc)
         if task.status != "completed":
-            overdue += deadline < now
+            overdue += task.status != "backlog" and deadline < now
             continue
         if task.completed_at is None:
             continue  # Historical completion with unknown delivery time.
@@ -90,6 +96,8 @@ def analytics(
     return {
         "per_employee": breakdown,
         "task_counts": {
+            "backlog": counts["backlog"], "in_review": counts["in_review"],
+            "blocked_active": sum(t.is_blocked and t.status not in ("completed", "backlog") for t in tasks),
             "total": len(tasks), "assigned": counts["assigned"],
             "in_progress": counts["in_progress"], "completed": counts["completed"],
             "unassigned": counts["unassigned"], "overdue_active": overdue,

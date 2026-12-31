@@ -33,12 +33,18 @@ class TaskDurationResponse(BaseModel):
     suggested_deadline_utc: AwareDatetime
 
 
+WorkType = Literal["task", "bug", "feature", "incident"]
+
+
 class TaskCreateAssignRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
     title: str = Field(min_length=3)
     description: str = Field(min_length=5)
     category: str = ""
+    work_type: WorkType = "task"
+    space_id: int | None = None
+    sprint_id: int | None = None
 
 
 class AssignedEmployeeSummary(BaseModel):
@@ -60,6 +66,12 @@ class TaskOut(BaseModel):
     description: str
     category: str
     predicted_tier: str
+    space_id: int | None
+    sprint_id: int | None
+    work_type: WorkType
+    is_blocked: bool
+    blocker_reason: str | None
+    comment_count: int
     classification_confidence: float
     estimated_minutes: float
     suggested_deadline_utc: datetime
@@ -86,10 +98,14 @@ class UserProfile(EmployeeOut):
 
 
 class TaskStatusUpdate(BaseModel):
-    status: str = Field(description="assigned, in_progress or completed")
+    status: str = Field(description="assigned, in_progress, in_review or completed")
+    note: TaskText | None = None
 
 
 class TaskCounts(BaseModel):
+    backlog: int
+    in_review: int
+    blocked_active: int
     total: int
     assigned: int
     in_progress: int
@@ -160,3 +176,115 @@ class AnalyticsResponse(BaseModel):
     duration_accuracy: DurationAccuracy
     tier_distribution: list[TierCount]
     workload_summary: WorkloadSummary
+
+
+class BacklogOut(TaskOut):
+    confidence_score: float
+
+
+class BlockerUpdate(BaseModel):
+    is_blocked: bool
+    blocker_reason: str | None = None
+
+
+class SprintMove(BaseModel):
+    sprint_id: int | None
+
+
+class Reassignment(BaseModel):
+    employee_id: int
+    reason: TaskText
+
+
+class Availability(BaseModel):
+    is_available: bool
+
+
+class CommentCreate(BaseModel):
+    body: TaskText
+
+
+class CommentOut(CommentCreate):
+    id: int
+    task_id: int
+    author_id: int
+    author_username: str
+    author_full_name: str
+    author_role: str
+    created_at: AwareDatetime
+
+
+class ActivityOut(BaseModel):
+    id: int
+    event_type: str
+    actor: str
+    details: str
+    timestamp: AwareDatetime
+
+
+class SpaceOut(BaseModel):
+    id: int
+    key: str
+    name: str
+    description: str
+    default_categories: str
+    backlog_count: int
+    active_count: int
+    in_review_count: int
+    blocked_count: int
+
+
+class SprintCreate(BaseModel):
+    name: TaskText
+    goal: str | None = None
+    space_id: int | None = None
+    start_date: datetime | None = None
+    end_date: datetime | None = None
+
+
+class SprintCounts(BaseModel):
+    total: int
+    backlog: int
+    unassigned: int
+    assigned: int
+    in_progress: int
+    in_review: int
+    completed: int
+    blocked: int
+
+
+class SprintOut(SprintCreate):
+    id: int
+    status: Literal["planned", "active", "completed"]
+    created_at: AwareDatetime
+    completed_at: AwareDatetime | None
+    task_counts: SprintCounts
+    total_estimated_minutes: float
+
+
+class SprintStarted(BaseModel):
+    sprint: SprintOut
+    assigned_count: int
+    escalated_count: int
+    tasks: list[TaskCreateAssignResponse]
+
+
+class SprintCompleted(BaseModel):
+    sprint: SprintOut
+    completed_count: int
+    rolled_over_count: int
+
+
+class Notification(BaseModel):
+    id: str
+    kind: str
+    severity: str
+    task_id: int
+    title: str
+    message: str
+    created_at: AwareDatetime
+
+
+class Inbox(BaseModel):
+    count: int
+    items: list[Notification]

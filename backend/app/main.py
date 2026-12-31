@@ -6,6 +6,7 @@ from sqlalchemy.orm import Session
 from .database import Base, engine, get_db
 from .models import Employee, AuditLog
 from .auth import hash_password, verify_password, create_access_token, get_current_employee, require_admin
+from .routers.workflow import router as workflow_router
 from .routers.tasks import router as tasks_router
 from .routers.analytics import router as analytics_router
 from .schemas import EmployeeOut, UserProfile
@@ -24,6 +25,7 @@ app.add_middleware(
     allow_headers=["*"],
 )
 app.include_router(tasks_router)
+app.include_router(workflow_router)
 app.include_router(analytics_router)
 
 class SignupRequest(BaseModel):

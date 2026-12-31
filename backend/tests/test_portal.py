@@ -202,7 +202,7 @@ def test_delivery_accuracy_and_workload(portal):
     report = client.get("/analytics").json()
     assert report["task_counts"] == {
         "total": 3, "assigned": 0, "in_progress": 0, "completed": 2,
-        "unassigned": 1, "overdue_active": 1,
+        "unassigned": 1, "overdue_active": 1, "in_review": 0, "backlog": 0, "blocked_active": 0,
     }
     assert report["delivery_metrics"] == {
         "on_time_completed": 1, "late_completed": 1,

@@ -6,9 +6,9 @@ from sqlalchemy.orm import Session, joinedload
 
 from ..auth import get_current_employee, require_admin
 from ..database import get_db
-from ..models import AuditLog, Employee, Task
+from ..models import AuditLog, Employee, Task, Space, Sprint, TaskComment, utc_now
 from ..schemas import (
-    TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
+    BacklogOut, TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
     TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut, TaskStatusUpdate,
 )
 from ..services.assignment_service import select_best_employee
@@ -85,13 +85,58 @@ def _task_out(task: Task) -> TaskOut:
     return result
 
 
-@router.post("/create-and-assign", response_model=TaskCreateAssignResponse, status_code=201)
-def create_and_assign(
-    payload: TaskCreateAssignRequest,
-    current_employee: Employee = Depends(require_admin),
-    db: Session = Depends(get_db),
-) -> TaskCreateAssignResponse:
-    """Persist the task, workload change and audit event before notifying n8n."""
+def audit(db, actor, event, **details):
+    db.add(AuditLog(event_type=event, actor=actor.username, details=json.dumps(details)))
+
+
+def task_access(db, task_id, actor, lock=False):
+    query = db.query(Task).filter(Task.id == task_id)
+    task = (query.with_for_update() if lock else query).one_or_none()
+    if not task:
+        raise HTTPException(404, "Task not found")
+    if actor.role != "admin" and task.assigned_employee_id != actor.id:
+        raise HTTPException(403, "Task is not assigned to you")
+    return task
+
+
+def locked_staff(db):
+    return (db.query(Employee).filter(Employee.role != "admin")
+            .order_by(Employee.id).populate_existing().with_for_update().all())
+
+
+def release(task, employee):
+    employee.current_workload_minutes = max(0, employee.current_workload_minutes - round(task.estimated_minutes))
+
+
+def route_task(db, actor, task, staff):
+    winner, reason = select_best_employee(staff, task.predicted_tier, task.estimated_minutes, task.category)
+    task.assigned_employee = winner
+    task.status = "assigned" if winner else "unassigned"
+    task.assignment_reason = reason
+    if winner:
+        winner.current_workload_minutes += round(task.estimated_minutes)
+    audit(db, actor, "TASK_ASSIGNED" if winner else "TASK_ESCALATED",
+          task_id=task.id, title=task.title, predicted_tier=task.predicted_tier,
+          estimated_minutes=task.estimated_minutes, assigned_employee_id=winner.id if winner else None,
+          assignment_reason=reason)
+    return build_task_webhook_payload(task, winner)
+
+
+def sprint_for_write(db, sprint_id):
+    sprint = db.query(Sprint).filter(Sprint.id == sprint_id).with_for_update().one_or_none()
+    if not sprint:
+        raise HTTPException(404, "Sprint not found")
+    if sprint.status == "completed":
+        raise HTTPException(400, "Sprint already completed")
+    return sprint
+
+
+def check_space(db, space_id):
+    if space_id is not None and db.get(Space, space_id) is None:
+        raise HTTPException(404, "Space not found")
+
+
+def intake(db, payload, fast_track):
     try:
         classification = classify_task(payload.title, payload.description, payload.category)
         estimate = estimate_task_duration(payload.title, payload.description)
@@ -104,54 +149,63 @@ def create_and_assign(
     if deadline.tzinfo is None:
         deadline = deadline.replace(tzinfo=timezone.utc)
 
-    # Lock in a consistent order and refresh any employee cached during JWT lookup.
-    employees = (
-        db.query(Employee).filter(Employee.role != "admin")
-        .order_by(Employee.id).populate_existing().with_for_update().all()
-    )
-    winner, reason = select_best_employee(
-        employees, classification.predicted_tier, estimate.estimated_minutes, payload.category
-    )
+    space_id = payload.space_id
+    check_space(db, space_id)
+    if space_id is None and payload.category:
+        for space in db.query(Space).order_by(Space.id):
+            if payload.category.lower() in space.default_categories.split(","):
+                space_id = space.id
+                break
+    sprint = None
+    if payload.sprint_id is not None:
+        sprint = sprint_for_write(db, payload.sprint_id)
+    elif fast_track and "sprint_id" not in payload.model_fields_set:
+        sprint = db.query(Sprint).filter(Sprint.status == "active").with_for_update().one_or_none()
+    if sprint and sprint.space_id is not None:
+        if space_id is not None and space_id != sprint.space_id:
+            raise HTTPException(400, "Task and sprint spaces differ")
+        space_id = sprint.space_id
     task = Task(
-        title=payload.title,
-        description=payload.description,
-        category=payload.category,
-        predicted_tier=classification.predicted_tier,
-        classification_confidence=classification.confidence,
-        estimated_minutes=estimate.estimated_minutes,
-        suggested_deadline_utc=deadline.astimezone(timezone.utc).replace(tzinfo=None),
-        created_at=datetime.now(timezone.utc).replace(tzinfo=None),
-        status="assigned" if winner else "unassigned",
-        assigned_employee_id=winner.id if winner else None,
-        assignment_reason=reason,
+        title=payload.title, description=payload.description, category=payload.category,
+        work_type=payload.work_type, space_id=space_id, sprint_id=sprint.id if sprint else None,
+        predicted_tier=classification.predicted_tier, classification_confidence=classification.confidence,
+        estimated_minutes=estimate.estimated_minutes, suggested_deadline_utc=as_utc(deadline).replace(tzinfo=None),
+        created_at=utc_now(), status="backlog", assignment_reason="Awaiting assignment",
     )
-    if winner:
-        winner.current_workload_minutes += int(round(estimate.estimated_minutes))
     db.add(task)
     db.flush()
-    details = {
-        "task_id": task.id,
-        "title": task.title,
-        "predicted_tier": task.predicted_tier,
-        "estimated_minutes": task.estimated_minutes,
-        "assigned_employee_id": task.assigned_employee_id,
-        "assignment_reason": reason,
-    }
-    db.add(AuditLog(
-        event_type="TASK_ASSIGNED" if winner else "TASK_ESCALATED",
-        actor=current_employee.username,
-        details=json.dumps(details),
-    ))
-    db.commit()
-    db.refresh(task)
+    return task
 
-    webhook_payload = build_task_webhook_payload(task, winner)
-    n8n_triggered = trigger_task_webhook(webhook_payload)
-    return TaskCreateAssignResponse(**_task_out(task).model_dump(), n8n_triggered=n8n_triggered)
+
+@router.post("/backlog", response_model=BacklogOut, status_code=201)
+def backlog(payload: TaskCreateAssignRequest, actor: Employee = Depends(require_admin),
+            db: Session = Depends(get_db)):
+    task = intake(db, payload, False)
+    audit(db, actor, "TASK_CREATED_BACKLOG", task_id=task.id, title=task.title,
+          space_id=task.space_id, sprint_id=task.sprint_id)
+    result = BacklogOut(**_task_out(task).model_dump(), confidence_score=task.classification_confidence)
+    db.commit()
+    return result
+
+
+@router.post("/create-and-assign", response_model=TaskCreateAssignResponse, status_code=201)
+def create_and_assign(
+    payload: TaskCreateAssignRequest,
+    current_employee: Employee = Depends(require_admin),
+    db: Session = Depends(get_db),
+) -> TaskCreateAssignResponse:
+    """Persist the task, workload change and audit event before notifying n8n."""
+    task = intake(db, payload, True)
+    webhook = route_task(db, current_employee, task, locked_staff(db))
+    db.flush()
+    result = _task_out(task)
+    db.commit()
+    return TaskCreateAssignResponse(**result.model_dump(), n8n_triggered=trigger_task_webhook(webhook))
 
 
 @router.get("", response_model=list[TaskOut])
 def list_tasks(
+    space_id: int | None = None, sprint_id: int | None = None, backlog_only: bool = False,
     current_employee: Employee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ) -> list[TaskOut]:
@@ -159,13 +213,20 @@ def list_tasks(
     query = db.query(Task).options(joinedload(Task.assigned_employee))
     if current_employee.role != "admin":
         query = query.filter(Task.assigned_employee_id == current_employee.id)
+    if space_id is not None:
+        query = query.filter(Task.space_id == space_id)
+    if sprint_id is not None:
+        query = query.filter(Task.sprint_id == sprint_id)
+    if backlog_only:
+        query = query.filter(Task.status == "backlog")
     tasks = query.order_by(Task.created_at.desc()).all()
     return [_task_out(task) for task in tasks]
 
 
 STATUS_TRANSITIONS = {
     "assigned": {"in_progress", "completed"},
-    "in_progress": {"completed"},
+    "in_progress": {"in_review", "completed"},
+    "in_review": {"in_progress", "completed"},
     "completed": set(),
 }
 
@@ -178,18 +239,18 @@ def update_task_status(
     db: Session = Depends(get_db),
 ) -> TaskOut:
     """Serialize status changes so concurrent completions release workload once."""
-    task = db.query(Task).filter(Task.id == task_id).with_for_update().one_or_none()
-    if task is None:
-        raise HTTPException(404, "Task not found")
-    if current_employee.role != "admin" and task.assigned_employee_id != current_employee.id:
-        raise HTTPException(403, "Task is not assigned to you")
-
+    task = task_access(db, task_id, current_employee, lock=True)
     previous = task.status
     requested = payload.status
     if requested not in STATUS_TRANSITIONS:
-        raise HTTPException(400, "Status must be assigned, in_progress or completed")
+        raise HTTPException(400, "Invalid status")
     if previous == requested:
         return _task_out(task)
+    if current_employee.role != "admin":
+        if requested == "completed":
+            raise HTTPException(403, "Submit task for review; an admin must approve completion")
+        if previous == "in_review" and requested == "in_progress":
+            raise HTTPException(403, "Admin access required")
     if requested not in STATUS_TRANSITIONS.get(previous, set()) or task.assigned_employee_id is None:
         raise HTTPException(400, f"Cannot change task status from {previous} to {requested}")
 
@@ -208,21 +269,19 @@ def update_task_status(
             .with_for_update()
             .one()
         )
-        employee.current_workload_minutes = max(
-            0, employee.current_workload_minutes - round(task.estimated_minutes)
-        )
+        release(task, employee)
+        task.is_blocked = False
+        task.blocker_reason = None
 
     task.status = requested
-    db.add(AuditLog(
-        event_type="TASK_STATUS_CHANGED",
-        actor=current_employee.username,
-        details=json.dumps({
-            "task_id": task.id,
-            "assigned_employee_id": task.assigned_employee_id,
-            "old_status": previous,
-            "new_status": requested,
-        }),
-    ))
+    extra = {}
+    if previous == "in_review" and requested == "in_progress" and payload.note:
+        extra["note"] = payload.note
+        db.add(TaskComment(task_id=task.id, author_id=current_employee.id, body=payload.note))
+        audit(db, current_employee, "TASK_COMMENT_ADDED", task_id=task.id)
+    audit(db, current_employee, "TASK_STATUS_CHANGED", task_id=task.id,
+          assigned_employee_id=task.assigned_employee_id, old_status=previous,
+          new_status=requested, **extra)
     db.flush()
     result = _task_out(task)
     db.commit()
