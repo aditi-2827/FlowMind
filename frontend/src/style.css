@@ -225,7 +225,10 @@ kbd { margin-left:auto; font:13px "IBM Plex Mono"; }
 .links button:hover,.links .slider { background:var(--soft); }
 .links button[aria-current],.links button[aria-pressed=true] { color:white; font-weight:600; }
 .links button[aria-pressed=true] code { background:#383a40; color:white; }
-.links button :not(.slider) { position:relative; }
+.links .navLabel, .links code { position:relative; z-index:10; }
+.links .navLabel { display:flex; align-items:center; gap:8px; }
+.links button, .links code, .ticket { transition:background-color 120ms, color 120ms; }
+.links button[aria-pressed=true] { background:var(--soft); }
 .links code { margin-left:auto; color:var(--sub); padding:0 8px; border-radius:12px; }
 .account { grid-row:4; grid-column:1; min-width:0; }
 .shell .user { max-width:100%; }
@@ -331,6 +334,67 @@ kbd { margin-left:auto; font:13px "IBM Plex Mono"; }
 
 .completion { position:fixed; bottom:20px; right:20px; padding:8px 16px; background:var(--card); border:1px solid var(--line); border-left:4px solid var(--accent); border-radius:8px; }
 .completion svg { color:var(--accent); }
+.shell nav:not(:has(.newTask)) { grid-template-rows:40px 1fr auto; }
+.shell nav:not(:has(.newTask)) :is(.account,.theme) { grid-row:3; }
+.shell .user { height:auto; text-align:left; }
+.identity { display:grid; gap:4px; min-width:0; justify-items:start; }
+.identity .truncate { max-width:100%; }
+.identity .pill { font-size:12px; line-height:20px; padding:0 8px; color:#d2d4d9; }
+.personal { flex:0 0 332px; }
+.personal h2 { font-size:17px; }
+.performance { grid-column:1/-1; }
+.performance table { table-layout:fixed; }
+.performance tr { cursor:pointer; }
+.performance thead tr { cursor:default; }
+.performance :is(th,td) { text-align:left; padding:12px; }
+.performance th:first-child { width:24%; }
+.performance .measure { margin-block:8px; }
+.performance .muted { color:var(--sub); background:var(--soft); }
+.performance .personLink { text-align:left; font-weight:600; overflow-wrap:anywhere; }
+.performance tbody tr:hover .personLink { text-decoration:underline; text-underline-offset:4px; }
+@media(max-width:1200px) {
+  .performance tbody tr { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); padding:16px 0; gap:16px; align-items:start; }
+  .performance tbody td { padding:0; border:0; }
+  .performance td:first-child { grid-column:1/-1; }
+  .performance td[data-label]::before { display:block; content:attr(data-label); color:var(--sub); margin-bottom:4px; }
+}
+@media(max-width:1023px) {
+  .personal { margin-top:16px; }
+}
+.timing { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+.board .timing { order:3; }
+.groups .timing { flex:0 1 204px; }
+.deadline { font-size:12px; padding:0 8px; line-height:24px; white-space:nowrap; }
+.ticket .overdue,.details .overdue { color:var(--ink); background:var(--soft); border-color:var(--sub); }
+.content:has(.analytics) { padding:24px; }
+.portal:has(.analytics) .viewHeader { padding-inline:24px; }
+.analytics { flex:1; display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px; }
+.analytics .card { display:grid; align-content:start; gap:12px; }
+.analytics h2 { font-size:18px; }
+.analytics .reading { font-size:28px; letter-spacing:-.04em; }
+.analytics dl { display:grid; gap:8px; border-top:1px solid var(--line); padding-top:12px; }
+.metric { display:flex; align-items:baseline; justify-content:space-between; gap:8px; }
+.measure { height:6px; border-radius:999px; background:var(--line); overflow:hidden; }
+.measure div { height:100%; background:var(--ink); }
+.measure.delivery { background:var(--sub); }
+.measure.delivery div { background:var(--accent); }
+.measure.actual div { background:var(--sub); }
+.comparisons,.analytics [role=alert] { grid-column:1/-1; }
+.comparisons article { border-top:1px solid var(--line); padding-top:16px; display:grid; align-items:center; grid-template-columns:minmax(0,1fr) minmax(0,1.2fr) auto; gap:24px; }
+.comparisons strong { display:block; margin-block:4px; }
+.comparisons .badge { padding:0 8px; }
+.comparisons p code { white-space:normal; }
+.pair,.tierShare { display:grid; align-items:center; grid-template-columns:auto minmax(0,1fr) auto; gap:8px; }
+.pair code { text-align:right; }
+.difference { display:grid; gap:4px; justify-items:start; }
+@media(max-width:1100px) {
+  .comparisons article { grid-template-columns:1fr; gap:12px; }
+  .difference { display:flex; align-items:center; flex-wrap:wrap; gap:8px; }
+}
+@media(max-width:760px) {
+  .analytics { grid-template-columns:minmax(0,1fr); }
+  .analytics .card { padding:16px; }
+}
 @media(max-width:1200px) {
   .roster .tableFrame .usage { min-width:0; display:flex; flex-wrap:wrap; }
   .roster .tableFrame tr td:first-child,.roster .tableFrame tr td:nth-child(4) { width:auto; }

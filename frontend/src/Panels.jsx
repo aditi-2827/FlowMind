@@ -2,11 +2,7 @@ import { useRef, useState } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronDown, Search, RefreshCw, X, LoaderCircle } from 'lucide-react'
 
-export function timestamp(value) {
-  if (!value) return 'Time unavailable'
-  const utc = /Z$|[+-]\d\d:\d\d$/.test(value) ? value : value + 'Z'
-  return new Date(utc).toISOString().slice(0, 19).replace('T', ' ') + ' UTC'
-}
+import { Deadline, timestamp } from './Deadline'
 
 function Tabs({ options, value, change }) {
   return <div className="tabs" role="group" aria-label="Audit filter">
@@ -108,7 +104,7 @@ export function Tickets({ list, tasks, selected, inspect, busy, update }) {
             <button className="subject" aria-pressed={selected === t.id}>{t.title}</button>
             <span className="tag">{t.category || 'Uncategorized'}</span>
             <Badge label={t.predicted_tier}/>
-            <code>{Math.round(t.estimated_minutes)}m</code>
+            <span className="timing"><code>{Math.round(t.estimated_minutes)}m</code><Deadline task={t}/></span>
             <span className="owner">{name ? <><Initials name={name}/>{list && name}</> : 'Unassigned'}</span>
             {list && <Actions {...{ task: t, busy, update }}/>}
           </article>

@@ -11,19 +11,21 @@ import '@fontsource/ibm-plex-sans/latin-600.css'
 import '@fontsource/ibm-plex-mono/latin-400.css'
 import './style.css'
 
-function Navbar({ user, children, newTask, stage }) {
+function Navbar({ user, children, newTask, stage, connected }) {
   const [dark, setDark] = useState(document.documentElement.dataset.theme === 'dark')
-  const [health, setHealth] = useState(null)
+  const [publicHealth, setHealth] = useState(null)
+  const health = user ? connected : publicHealth
   const [open, setOpen] = useState(false)
   const menu = useRef(null)
   const trigger = useRef(null)
   useEffect(() => {
+    if (user) return
     const check = () => api.health().then(data => setHealth(data.status === 'FlowMind Backend Active'))
       .catch(() => setHealth(false))
     check()
     const timer = setInterval(check, 30000)
     return () => clearInterval(timer)
-  }, [])
+  }, [user])
   useEffect(() => {
     function outside(e) {
       if (!menu.current?.contains(e.target)) setOpen(false)
@@ -48,7 +50,7 @@ function Navbar({ user, children, newTask, stage }) {
       <span className="health pill" role="status" aria-label={healthLabel} title={healthLabel}>
         <i className={health ? 'dot live' : 'dot'}/><span>{healthLabel}</span>
       </span>
-      {user && <button className="primary newTask" disabled={stage !== 'idle'} onClick={newTask}>
+      {user?.role === 'admin' && <button className="primary newTask" disabled={stage !== 'idle'} onClick={newTask}>
         <Plus/>Create task<kbd>C</kbd></button>}
       {children}
       <motion.button className="pill theme ml-auto" aria-label="Toggle dark mode" aria-pressed={dark}
@@ -59,7 +61,10 @@ function Navbar({ user, children, newTask, stage }) {
         if (!e.currentTarget.contains(e.relatedTarget)) setOpen(false)
       }} onKeyDown={e => { if (e.key === 'Escape') { setOpen(false); trigger.current.focus() } }}>
         <button className="user" aria-label={user.username} ref={trigger} onClick={() => setOpen(!open)} aria-expanded={open}>
-          <Initials name={user.full_name}/><span className="truncate">{user.full_name}</span><ChevronDown/>
+          <Initials name={user.full_name}/>
+          <span className="identity"><span className="truncate">{user.full_name}</span>
+            <span className="pill">{user.role === 'admin' ? 'Admin' : 'Employee'}</span>
+          </span><ChevronDown/>
         </button>
         <AnimatePresence>{open && <motion.div className="menu card"
           style={{ transformOrigin: `${(trigger.current?.offsetWidth || 0) / 2}px calc(100% + 8px)` }}
@@ -133,6 +138,28 @@ function Login() {
   </main>
 }
 
+function SignedIn() {
+  const [profile, setProfile] = useState(null)
+  const [error, setError] = useState('')
+  const [attempt, setAttempt] = useState(0)
+  useEffect(() => {
+    let active = true
+    api.getMe().then(value => {
+      if (active) setProfile(value)
+    }).catch(err => {
+      if (active) setError(err.message)
+    })
+    return () => { active = false }
+  }, [attempt])
+  if (error) return <div className="flex flex-wrap items-center gap-3 p-6">
+    <p role="alert">{error}</p>
+    <button className="quiet" onClick={() => { setError(''); setAttempt(n => n + 1) }}>Retry</button>
+    <button className="quiet" onClick={signOut}>Sign out</button>
+  </div>
+  if (!profile) return <div role="status" className="p-6">Loading profile…</div>
+  return <Workspace key={profile.id + ':' + profile.role} profile={profile} setProfile={setProfile} Navbar={Navbar}/>
+}
+
 function App() {
   const [user, setUser] = useState(session)
   useEffect(() => {
@@ -145,7 +172,7 @@ function App() {
     }
   }, [])
   return <MotionConfig reducedMotion="user" transition={{ duration: .28, ease: [.22, 1, .36, 1] }}>
-    {user ? <Workspace key={user.username} user={user} Navbar={Navbar}/> : <><Navbar/><Login/></>}
+    {user ? <SignedIn key={user.token}/> : <><Navbar/><Login/></>}
   </MotionConfig>
 }
 

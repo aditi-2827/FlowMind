@@ -33,6 +33,7 @@ async function request(path, { method = 'GET', body, publicRoute = false, signal
   const data = await response.json().catch(() => null)
   if (!response.ok) {
     const detail = data?.detail
+    if (response.status === 403) throw new Error(typeof detail === 'string' ? detail : 'Permission denied.')
     if (Array.isArray(detail)) throw new Error(detail.map(e => e.loc.at(-1) + ': ' + e.msg).join('. '))
     throw new Error(typeof detail === 'string' ? detail : 'Request failed (HTTP ' + response.status + ')')
   }
@@ -51,6 +52,8 @@ export const api = {
     window.dispatchEvent(new Event('flowmind-session'))
   },
   tasks: () => request('/tasks'),
+  getMe: () => request('/auth/me'),
+  getAnalytics: () => request('/analytics'),
   employees: () => request('/employees'),
   logs: () => request('/audit-logs?limit=50'),
   create: body => request('/tasks/create-and-assign', { method: 'POST', body }),
