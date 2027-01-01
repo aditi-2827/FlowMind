@@ -5,7 +5,7 @@ from unittest.mock import Mock
 
 import pytest
 
-from backend.tests.test_portal import portal, worker_headers
+from backend.tests.test_portal import portal, submit_for_review, worker_headers
 
 
 @pytest.fixture
@@ -87,6 +87,7 @@ def test_sprint_priority_capacity_and_rollover(workflow):
     fast = intake(client, path="create-and-assign")
     assert fast["sprint_id"] == sid and fast["status"] == "unassigned"
     assert client.patch("/tasks/1/sprint", json={"sprint_id": sid}).status_code == 200
+    submit_for_review(client, 1)
     assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
     client.patch(f"/tasks/{high['id']}/blocker", json={"is_blocked": True, "blocker_reason": "Waiting"})
     summary = client.get("/sprints").json()[0]
@@ -112,8 +113,8 @@ def test_review_gate_and_change_request(workflow):
 
     for state in ("in_progress", "in_review"):
         denied = patch("completed")
-        assert denied.status_code == 403
-        assert denied.json()["detail"] == "Submit task for review; an admin must approve completion"
+        assert denied.status_code == 400
+        assert denied.json()["detail"] == "Tasks must be submitted for review before completion."
         assert patch(state).status_code == 200
     assert patch("completed").status_code == patch("in_progress").status_code == 403
     assert client.get("/analytics").json()["task_counts"]["in_review"] == 1
@@ -178,6 +179,7 @@ def test_reassign_availability_and_release(workflow):
     assert client.patch("/tasks/1/sprint", json={"sprint_id": None}).json()["status"] == "backlog"
     assert workload(client) == [0, 69.3]
     assert client.patch(path, json=payload).json()["status"] == "assigned"
+    submit_for_review(client, 1, "other")
     assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
     assert client.patch(path, json=payload).status_code == 400
     events = {e["event_type"] for e in client.get("/audit-logs").json()}
@@ -227,6 +229,7 @@ def test_fractional_reservations(workflow, monkeypatch):
     tickets = [intake(client, path="create-and-assign") for _ in range(3)]
     assert workload(client) == [0, 400.35]
     for ticket in tickets:
+        submit_for_review(client, ticket["id"])
         assert client.patch(f"/tasks/{ticket['id']}/status", json={"status": "completed"}).status_code == 200
     assert workload(client) == [0, 0]
 
@@ -237,3 +240,25 @@ def test_text_bounds(workflow):
     assert client.post("/tasks/1/comments", json={"body": "x"*2001}).status_code == 422
     assert client.post("/sprints", json={"name": "QA", "goal": "   "}).json()["goal"] == ""
     assert intake(client, category="   ")["category"] == ""
+
+
+def test_assignee_only_execution(workflow):
+    client, _, _ = workflow
+    path = "/tasks/1/status"
+    for state, message in [
+        ("in_progress", "Only the assigned employee can start work on this task."),
+        ("in_review", "Only the assigned employee can submit this task for review."),
+    ]:
+        before = client.get("/tasks").json()
+        for headers in ({}, worker_headers("other")):
+            denied = client.patch(path, headers=headers, json={"status": state})
+            assert denied.status_code == 403
+            assert denied.json()["detail"] == message
+            direct = client.patch(path, headers=headers, json={"status": "completed"})
+            assert direct.status_code == 400
+            assert direct.json()["detail"] == "Tasks must be submitted for review before completion."
+        assert client.get("/tasks").json() == before
+        assert workload(client) == [0, 100]
+        allowed = client.patch(path, headers=worker_headers(), json={"status": state})
+        assert allowed.status_code == 200
+        assert allowed.json()["status"] == state

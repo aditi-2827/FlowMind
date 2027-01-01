@@ -56,25 +56,26 @@ def portal(monkeypatch):
 
 def test_completion_releases_once_and_audits_real_changes(portal):
     client, _, _ = portal
-    for state, workload in [("assigned", 100), ("in_progress", 100),
+    for state, workload in [("assigned", 100), ("in_progress", 100), ("in_review", 100),
                             ("completed", 69.3), ("completed", 69.3)]:
-        response = client.patch("/tasks/1/status", json={"status": state})
+        headers = worker_headers() if state in ("in_progress", "in_review") else {}
+        response = client.patch("/tasks/1/status", headers=headers, json={"status": state})
         assert response.status_code == 200
         assert response.json()["status"] == state
         assert response.json()["assigned_employee"]["current_workload_minutes"] == workload
     assert client.get("/employees").json()[1]["current_workload_minutes"] == 69.3
     logs = client.get("/audit-logs").json()
-    assert len(logs) == 2
-    assert all(log["actor"] == "admin" and log["event_type"] == "TASK_STATUS_CHANGED"
-               for log in logs)
+    assert [log["actor"] for log in logs] == ["admin", "worker", "worker"]
+    assert all(log["event_type"] == "TASK_STATUS_CHANGED" for log in logs)
     assert json.loads(logs[0]["details"]) == {
         "task_id": 1, "assigned_employee_id": 2,
-        "old_status": "in_progress", "new_status": "completed",
+        "old_status": "in_review", "new_status": "completed",
     }
 
 
-def test_direct_completion_clamps_workload(portal):
+def test_approval_clamps_workload(portal):
     client, _, _ = portal
+    submit_for_review(client, 2)
     assert client.patch("/tasks/2/status", json={"status": "completed"}).status_code == 200
     assert client.get("/employees").json()[1]["current_workload_minutes"] == 0
 
@@ -87,7 +88,10 @@ def test_direct_completion_clamps_workload(portal):
 def test_rejected_changes_have_no_side_effects(portal, task_id, prior, target, code):
     client, _, _ = portal
     path = f"/tasks/{task_id}/status"
-    if prior:
+    if prior == "in_progress":
+        assert client.patch(path, headers=worker_headers(), json={"status": prior}).status_code == 200
+    elif prior == "completed":
+        submit_for_review(client, task_id)
         assert client.patch(path, json={"status": prior}).status_code == 200
     paths = ["/tasks", "/employees", "/audit-logs"]
     before = [client.get(url).json() for url in paths]
@@ -145,23 +149,26 @@ def test_timing_and_repeat_transitions(portal):
 
     start = datetime(2026, 1, 1, 12, tzinfo=timezone.utc)
     with sessions.begin() as db:
+        # Historical reviews may predate start-time tracking.
         db.get(Task, 2).created_at = start.replace(tzinfo=None)
+        db.get(Task, 2).status = "in_review"
     with patch("backend.app.routers.tasks.datetime") as clock:
         clock.now.return_value = start
         path = "/tasks/1/status"
-        started = client.patch(path, json={"status": "in_progress"}).json()
+        started = client.patch(path, headers=worker_headers(), json={"status": "in_progress"}).json()
         assert started["started_at"] == "2026-01-01T12:00:00Z"
         assert started["completed_at"] is started["actual_minutes"] is None
         clock.now.return_value = start + timedelta(seconds=91)
-        assert client.patch(path, json={"status": "in_progress"}).json() == started
+        assert client.patch(path, headers=worker_headers(), json={"status": "in_progress"}).json() == started
+        assert client.patch(path, headers=worker_headers(), json={"status": "in_review"}).status_code == 200
         done = client.patch(path, json={"status": "completed"}).json()
         assert done["actual_minutes"] == 1.52
         assert done["completed_at"] == "2026-01-01T12:01:31Z"
         clock.now.return_value = start + timedelta(minutes=5)
         assert client.patch(path, json={"status": "completed"}).json() == done
-        direct = client.patch("/tasks/2/status", json={"status": "completed"}).json()
-        assert direct["started_at"] is None
-        assert direct["actual_minutes"] == 5
+        legacy = client.patch("/tasks/2/status", json={"status": "completed"}).json()
+        assert legacy["started_at"] is None
+        assert legacy["actual_minutes"] == 5
     listed = {t["id"]: t for t in client.get("/tasks").json()}
     for field in ("started_at", "completed_at", "actual_minutes"):
         assert listed[1][field] == done[field]
@@ -229,12 +236,20 @@ def test_delivery_accuracy_and_workload(portal):
     assert other["on_time_rate_pct"] is None
 
 
-def worker_headers():
+def worker_headers(username="worker"):
     from backend.app.auth import create_access_token
 
     # An outdated role claim must never override the database.
-    token = create_access_token({"sub": "worker", "role": "admin"})
+    token = create_access_token({"sub": username, "role": "admin"})
     return {"Authorization": f"Bearer {token}"}
+
+
+def submit_for_review(client, task_id, username="worker"):
+    for state in ("in_progress", "in_review"):
+        result = client.patch(f"/tasks/{task_id}/status", headers=worker_headers(username),
+                              json={"status": state})
+        assert result.status_code == 200
+        assert result.json()["status"] == state
 
 
 def test_admin_only_routes(portal):
@@ -260,7 +275,7 @@ def test_admin_only_routes(portal):
     assert response.json()["assigned_employee"]["username"] == "worker"
 
 
-def test_employee_task_scope_and_admin_override(portal):
+def test_employee_task_scope_and_admin_approval(portal):
     from backend.app.models import Task
 
     client, sessions, _ = portal
@@ -274,6 +289,7 @@ def test_employee_task_scope_and_admin_override(portal):
         assert response.status_code == 403
     assert client.get("/audit-logs").json() == []
     assert client.patch("/tasks/1/status", headers=headers, json={"status": "in_progress"}).status_code == 200
+    submit_for_review(client, 2, "other")
     assert client.patch("/tasks/2/status", json={"status": "completed"}).status_code == 200
 
 

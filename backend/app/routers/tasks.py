@@ -90,11 +90,16 @@ def audit(db, actor, event, **details):
     db.add(AuditLog(event_type=event, actor=actor.username, details=json.dumps(details)))
 
 
-def task_access(db, task_id, actor, lock=False):
+def get_task(db, task_id, lock=False):
     query = db.query(Task).filter(Task.id == task_id)
     task = (query.with_for_update() if lock else query).one_or_none()
     if not task:
         raise HTTPException(404, "Task not found")
+    return task
+
+
+def task_access(db, task_id, actor, lock=False):
+    task = get_task(db, task_id, lock)
     if actor.role != "admin" and task.assigned_employee_id != actor.id:
         raise HTTPException(403, "Task is not assigned to you")
     return task
@@ -225,8 +230,8 @@ def list_tasks(
 
 
 STATUS_TRANSITIONS = {
-    "assigned": {"in_progress", "completed"},
-    "in_progress": {"in_review", "completed"},
+    "assigned": {"in_progress"},
+    "in_progress": {"in_review"},
     "in_review": {"in_progress", "completed"},
     "completed": set(),
 }
@@ -240,14 +245,25 @@ def update_task_status(
     db: Session = Depends(get_db),
 ) -> TaskOut:
     """Serialize status changes so concurrent completions release workload once."""
-    task = task_access(db, task_id, current_employee, lock=True)
+    task = get_task(db, task_id, lock=True)
     previous = task.status
     requested = payload.status
+    admin = current_employee.role == "admin"
+    owner = current_employee.id == task.assigned_employee_id
+    if previous in ("assigned", "in_progress") and requested == "completed":
+        raise HTTPException(400, "Tasks must be submitted for review before completion.")
+    if admin or not owner:
+        if previous == "assigned" and requested == "in_progress":
+            raise HTTPException(403, "Only the assigned employee can start work on this task.")
+        if previous == "in_progress" and requested == "in_review":
+            raise HTTPException(403, "Only the assigned employee can submit this task for review.")
+    if not admin and not owner:
+        raise HTTPException(403, "Task is not assigned to you")
     if requested not in STATUS_TRANSITIONS:
         raise HTTPException(400, "Invalid status")
     if previous == requested:
         return _task_out(task)
-    if current_employee.role != "admin":
+    if not admin:
         if requested == "completed":
             raise HTTPException(403, "Submit task for review; an admin must approve completion")
         if previous == "in_review" and requested == "in_progress":
