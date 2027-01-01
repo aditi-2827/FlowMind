@@ -84,15 +84,15 @@ export function Summary({ active, tasks, now, attention, chooseSpace, scope, ...
   </div>
 }
 
-export function Personal({ tasks, children, ...ticket }) {
+export function Personal({ tasks, pending, children, ...ticket }) {
   const ranks = { Critical: 0, Moderate: 1, Basic: 2 }
   const active = tasks.filter(t => ['assigned','in_progress'].includes(t.status))
     .sort((a,b) => ranks[a.predicted_tier] - ranks[b.predicted_tier] || utcMillis(a.suggested_deadline_utc) - utcMillis(b.suggested_deadline_utc))
   const review = tasks.filter(t => t.status === 'in_review')
   return <div className="brief">{children}
-    {[[active,'Assigned to me'],[review,'In review']].map(([rows,title]) =>
+    {[[active,'Assigned to me'],[review,'Waiting peer review'],[pending,'Needs my review']].map(([rows,title]) =>
       <section className="card" key={title}><h2>{title} <code>{rows.length}</code></h2>
-        {!rows.length && <p>No tasks here.</p>}
+        {!rows.length && <p>{rows === pending ? 'No reviews pending.' : 'No tasks here.'}</p>}
         {rows.map(t => <Ticket key={t.id} task={t} {...ticket}/>)}
       </section>)}
   </div>

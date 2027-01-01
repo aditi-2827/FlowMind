@@ -86,11 +86,15 @@ function Intake({ submit, stage, close, spaces, sprints }) {
   </>
 }
 
+function activeWork(task) {
+  return ['assigned', 'in_progress', 'in_review'].includes(task.status)
+}
+
 function MyWorkload({ profile, tasks }) {
   const used = profile.current_workload_minutes
   const capacity = profile.daily_capacity_minutes
   const percent = capacity > 0 ? used * 100 / capacity : 0
-  const active = tasks.filter(t => ['assigned', 'in_progress', 'in_review'].includes(t.status)).length
+  const active = tasks.filter(activeWork).length
   const completed = tasks.filter(t => t.status === 'completed').length
   return <aside className="card personal grid gap-4">
     <h2>My workload</h2>
@@ -282,20 +286,39 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   const active = relevant.find(s => s.status === 'active')
   const term = query.trim().toLowerCase()
   const matches = e => [e.full_name, e.username, e.skill_tier, e.specializations].join(' ').toLowerCase().includes(term)
+  const employeeId = admin ? null : profile?.id
+  const isMyAssigned = useCallback(task => employeeId != null &&
+    (task.assigned_employee_id ?? task.assigned_employee?.id ?? null) === employeeId, [employeeId])
+  const isMyReviewPending = useCallback(task => employeeId != null && !isMyAssigned(task) &&
+    (task.reviewer_id ?? task.reviewer?.id ?? null) === employeeId && task.status === 'in_review',
+  [employeeId, isMyAssigned])
+  const owned = useMemo(() => tasks.filter(isMyAssigned), [tasks, isMyAssigned])
+  const activeBySpace = useMemo(() => {
+    const counts = new Map()
+    for (const task of owned) {
+      if (activeWork(task)) counts.set(task.space_id, (counts.get(task.space_id) ?? 0) + 1)
+    }
+    return counts
+  }, [owned])
   const scoped = useMemo(() => tasks.filter(t => (!scope || String(t.space_id) === scope) &&
     [t.title, t.category, t.work_type, 'FM-' + t.id, t.assigned_employee?.full_name, t.assigned_employee?.username]
       .join(' ').toLowerCase().includes(term)), [tasks, scope, term])
-  const queues = useMemo(() => ({
-    [all]: scoped,
-    'In review': scoped.filter(t => t.status === 'in_review'),
-    Blocked: scoped.filter(t => t.is_blocked),
-    Overdue: scoped.filter(t => !['completed','backlog'].includes(t.status) && utcMillis(t.suggested_deadline_utc) < now),
-    ...(admin ? { Escalated: scoped.filter(t => t.status === 'unassigned') } : {}),
-  }), [scoped, all, admin, now])
+  const queues = useMemo(() => {
+    const work = admin ? scoped : scoped.filter(isMyAssigned)
+    return {
+      [all]: work,
+      ...(!admin && { 'Needs my review': scoped.filter(isMyReviewPending) }),
+      'In review': work.filter(t => t.status === 'in_review'),
+      Blocked: work.filter(t => t.is_blocked),
+      Overdue: work.filter(t => !['completed','backlog'].includes(t.status) && utcMillis(t.suggested_deadline_utc) < now),
+      ...(admin && { Escalated: work.filter(t => t.status === 'unassigned') }),
+    }
+  }, [scoped, all, admin, now, isMyAssigned, isMyReviewPending])
   const attention = [...new Set(Object.values(queues).slice(1).flat())]
   const visible = queues[filter].filter(t => (!assignee || String(t.assigned_employee?.id) === assignee) &&
     (!listSprint || String(t.sprint_id) === listSprint) &&
-    (view !== board || (t.status !== 'backlog' && (globalSprint ? t.sprint_id === active?.id : !t.sprint_id))))
+    (view !== board || filter === 'Needs my review' ||
+      (t.status !== 'backlog' && (globalSprint ? t.sprint_id === active?.id : !t.sprint_id))))
   const task = tasks.find(t => t.id === selected)
   const [threads, setThreads] = useState({})
   const threadId = task?.id
@@ -345,10 +368,8 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     }
   }
   function taskAccess(task) {
-    const assigneeId = task.assigned_employee_id ?? task.assigned_employee?.id ?? null
-    const reviewerId = task.reviewer_id ?? task.reviewer?.id ?? null
-    const isAssignee = !admin && profile?.id != null && assigneeId === profile.id
-    const isReviewer = !admin && profile?.id != null && reviewerId === profile.id
+    const isAssignee = isMyAssigned(task)
+    const isReviewer = isMyReviewPending(task)
     const name = task.reviewer?.full_name
     const reviewLabel = isAssignee
       ? 'Awaiting peer review' + (name ? ' · ' + name : '')
@@ -356,7 +377,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     return { isAssignee, isReviewer, reviewLabel }
   }
   const ticket = { admin, taskAccess, spaces, inspect, busy, update, selected }
-  const workload = <MyWorkload profile={profile} tasks={tasks}/>
+  const workload = <MyWorkload profile={profile} tasks={owned}/>
   const stage = busy === 'create' ? 'pending' : busy === 'saved' ? 'success' : 'idle'
 
   function navigate(next) {
@@ -364,7 +385,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     inspect(null)
     setAssignee('')
     setListSprint('')
-    setFilter(all)
+    if (filter !== 'Needs my review' || (next !== board && next !== list)) setFilter(all)
     setView(next)
   }
   function chooseSpace(value) {
@@ -438,7 +459,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
         <button key={s.id} aria-pressed={scope === String(s.id)} onClick={() => chooseSpace(String(s.id))}>
           {scope === String(s.id) && <motion.span layoutId="scope" className="scopePill" transition={glide}/>}
           <span>{s.key ? s.key + ' · ' : ''}{s.name}</span>
-          {s.key && <code>{s.active_count}</code>}
+          {s.key && <code>{admin ? s.active_count : activeBySpace.get(s.id) ?? 0}</code>}
         </button>)}
       <h2>Filters</h2>
       {Object.entries(queues).map(([label, items]) =>
@@ -476,7 +497,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
         <div className="content">
           {view === home && (admin
             ? <Summary tasks={scoped} {...{ active, now, attention, chooseSpace, scope }} {...ticket}/>
-            : <Personal tasks={scoped} {...ticket}>{workload}</Personal>)}
+            : <Personal tasks={queues[all]} pending={queues['Needs my review']} {...ticket}>{workload}</Personal>)}
           {view === 'Backlog & Sprints' && <Planning sprints={relevant} tasks={scoped} active={globalSprint}
             now={now} create={() => setDrawer('sprint')} run={run} {...ticket}/>}
           {(view === board || view === list) && <section className="taskView">
