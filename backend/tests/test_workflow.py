@@ -50,6 +50,71 @@ def workload(client):
     return [e["current_workload_minutes"] for e in client.get("/employees").json()]
 
 
+def test_self_pause_preserves_work_and_reviews(workflow):
+    client, _, _ = workflow
+    submit_for_review(client, 2, "other")
+    headers = worker_headers()
+    before = client.get("/auth/me", headers=headers).json()
+    tasks = client.get("/tasks", headers=headers).json()
+    assert any(t["reviewer_id"] == before["id"] and t["status"] == "in_review" for t in tasks)
+    result = client.patch("/auth/me/availability", headers=headers, json={"is_available": False})
+    assert result.status_code == 200
+    assert result.json() == {**before, "is_available": False}
+    assert client.get("/auth/me", headers=headers).json() == result.json()
+    assert client.get("/tasks", headers=headers).json() == tasks
+    event = client.get("/audit-logs").json()[0]
+    assert event["event_type"] == "EMPLOYEE_AVAILABILITY_CHANGED"
+    assert event["actor"] == before["username"]
+    assert json.loads(event["details"]) == {
+        "employee_id": before["id"], "old_is_available": True, "is_available": False, "self_update": True,
+    }
+
+
+def test_self_resume_is_idempotent(workflow):
+    client, _, _ = workflow
+    headers = worker_headers()
+    for value in (False, False, True, True):
+        response = client.patch("/auth/me/availability", headers=headers, json={"is_available": value})
+        assert response.status_code == 200
+        assert response.json()["is_available"] is value
+    assert client.get("/auth/me", headers=headers).json()["is_available"] is True
+    events = client.get("/audit-logs").json()
+    assert len(events) == 2
+    assert json.loads(events[0]["details"])["old_is_available"] is False
+    assert json.loads(events[0]["details"])["is_available"] is True
+
+
+def test_admin_cannot_toggle_self(workflow):
+    result = workflow[0].patch("/auth/me/availability", json={"is_available": True})
+    assert result.status_code == 400
+    assert result.json()["detail"] == "Administrator accounts cannot toggle task availability."
+
+
+def test_self_availability_requires_login(workflow):
+    client, _, _ = workflow
+    del client.headers["Authorization"]
+    assert client.patch("/auth/me/availability", json={"is_available": False}).status_code == 401
+
+
+def test_employee_cannot_toggle_other_employee(workflow):
+    client, _, _ = workflow
+    result = client.patch("/employees/1/availability", headers=worker_headers(), json={"is_available": True})
+    assert result.status_code == 403
+    assert client.get("/employees").json()[0]["is_available"] is False
+
+
+def test_routing_respects_self_availability(workflow):
+    client, _, _ = workflow
+    headers = worker_headers()
+    assert client.patch("/auth/me/availability", headers=headers, json={"is_available": False}).is_success
+    paused = intake(client, path="create-and-assign")
+    assert paused["status"] == "unassigned" and paused["assigned_employee"] is None
+    assert workload(client) == [0, 100]
+    assert client.patch("/auth/me/availability", headers=headers, json={"is_available": True}).is_success
+    resumed = intake(client, path="create-and-assign")
+    assert resumed["assigned_employee"]["username"] == "worker"
+
+
 @pytest.fixture
 def peers(workflow):
     from backend.app.models import Employee

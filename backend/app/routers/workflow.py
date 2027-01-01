@@ -232,6 +232,22 @@ def reassign(task_id: int, payload: schema.Reassignment, actor: Admin, db: DB):
     return finish_task(db, task)
 
 
+@router.patch("/auth/me/availability", response_model=schema.UserProfile)
+def update_my_availability(payload: schema.Availability, actor: User, db: DB):
+    # Read the latest value under the same row lock used by admin availability changes.
+    db.refresh(actor, with_for_update=True)
+    if actor.role == "admin":
+        raise HTTPException(400, "Administrator accounts cannot toggle task availability.")
+    previous = actor.is_available
+    if previous != payload.is_available:
+        actor.is_available = payload.is_available
+        audit(db, actor, "EMPLOYEE_AVAILABILITY_CHANGED", employee_id=actor.id,
+              old_is_available=previous, is_available=actor.is_available, self_update=True)
+    result = schema.UserProfile.model_validate(actor)
+    db.commit()
+    return result
+
+
 @router.patch("/employees/{employee_id}/availability", response_model=schema.EmployeeOut)
 def availability(employee_id: int, payload: schema.Availability, actor: Admin, db: DB):
     employee = db.query(Employee).filter(Employee.id == employee_id).with_for_update().one_or_none()
