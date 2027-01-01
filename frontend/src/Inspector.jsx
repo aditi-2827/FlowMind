@@ -7,6 +7,7 @@ import { Deadline, timestamp } from './Deadline'
 import { Badge, Initials, statuses } from './Panels'
 
 const labels = {
+  REVIEWER_ASSIGNED: 'Peer reviewer assigned',
   TASK_CREATED_BACKLOG: 'Added to backlog', TASK_CLASSIFIED: 'Classified by ML',
   TASK_ASSIGNED: 'Assigned', TASK_ESCALATED: 'Escalated', TASK_STATUS_CHANGED: 'Status updated',
   TASK_BLOCKED: 'Blocker flagged', TASK_UNBLOCKED: 'Blocker cleared',
@@ -90,7 +91,7 @@ function ActionForm({ kind, task, employees, submit, busy }) {
   const [text, setText] = useState('')
   const [owner, setOwner] = useState('')
   const [label, placeholder, button] = {
-    revision: ['Review note', 'Explain what needs revision...', 'Send back to in progress'],
+    revision: ['Review note (optional)', 'Explain what needs revision...', 'Send back to in progress'],
     blocker: ['Blocker reason', 'What is preventing progress?', 'Confirm blocker'],
     reassign: ['Override reason', 'Balancing sprint workload', 'Confirm reassignment'],
   }[kind]
@@ -101,10 +102,11 @@ function ActionForm({ kind, task, employees, submit, busy }) {
       const free = e.daily_capacity_minutes * 100 - Math.round(e.current_workload_minutes * 100)
       return { e, free: free / 100, fits: free >= Math.round(task.estimated_minutes * 100) }
     }) : []
-  const valid = !override || options.some(({ e, fits }) => fits && String(e.id) === owner)
+  const valid = (kind === 'revision' || !!text.trim()) &&
+    (!override || options.some(({ e, fits }) => fits && String(e.id) === owner))
   return <form className="editBox" onSubmit={e => {
     e.preventDefault()
-    if (valid && text.trim()) submit(text.trim(), Number(owner))
+    if (valid) submit(text.trim() || undefined, Number(owner))
   }}>
     {override && <label>New assignee
       <select required value={owner} onChange={e => setOwner(e.target.value)}>
@@ -118,16 +120,19 @@ function ActionForm({ kind, task, employees, submit, busy }) {
         No other available employee has the required {minutes(task.estimated_minutes)}m free.
       </span>}
     </label>}
-    <label>{label}<textarea required rows={2} value={text} placeholder={placeholder}
+    <label>{label}<textarea required={kind !== 'revision'} rows={2} value={text} placeholder={placeholder}
       onChange={e => setText(e.target.value)}/></label>
-    <button className="quiet" disabled={!!busy || !text.trim() || !valid}>{button}</button>
+    <button className="quiet" disabled={!!busy || !valid}>{button}</button>
   </form>
 }
 
-function Workflow({ task, admin, canExecute, employees, busy, save }) {
+function Workflow({ task, admin, taskAccess, employees, busy, save }) {
   const [form, setForm] = useState(null)
   const done = task.status === 'completed'
   const review = task.status === 'in_review'
+  const { isAssignee, isReviewer, reviewLabel } = taskAccess(task)
+  const canBlock = !done && (admin || isAssignee)
+  const showForm = { revision: review && isReviewer, blocker: canBlock && !task.is_blocked, reassign: admin }[form]
   const toggle = kind => setForm(old => old === kind ? null : kind)
   const change = (status, note) => api.updateTaskStatus(task.id, status, note)
   const blocker = reason => api.updateTaskBlocker(task.id, { is_blocked: !!reason, blocker_reason: reason })
@@ -142,7 +147,7 @@ function Workflow({ task, admin, canExecute, employees, busy, save }) {
   return <>
     {task.is_blocked && <section className="blockerBanner">
       <strong>Blocked</strong><div className="preserve">{task.blocker_reason}</div>
-      {!done && <button className="quiet" disabled={!!busy} onClick={() => apply('clear', () => blocker(null))}>Clear blocker</button>}
+      {canBlock && <button className="quiet" disabled={!!busy} onClick={() => apply('clear', () => blocker(null))}>Clear blocker</button>}
     </section>}
     <p className="preserve">{task.description}</p>
     {done ? <section className="doneStrip">
@@ -151,22 +156,22 @@ function Workflow({ task, admin, canExecute, employees, busy, save }) {
       <Deadline task={task}/>
     </section> : <>
       <div className="facts">
-        {canExecute(task) && task.status === 'assigned' && <button className="quiet" disabled={!!busy}
+        {isAssignee && task.status === 'assigned' && <button className="quiet" disabled={!!busy}
           onClick={() => apply('start', () => change('in_progress'))}>Start work</button>}
-        {canExecute(task) && task.status === 'in_progress' && <button className="quiet" disabled={!!busy}
+        {isAssignee && task.status === 'in_progress' && <button className="quiet" disabled={!!busy}
           onClick={() => apply('submit', () => change('in_review'))}>Submit for review</button>}
-        {review && (admin ? <>
+        {review && (isReviewer ? <>
           <button className="primary" disabled={!!busy} onClick={() => apply('approve', () => change('completed'))}>
             Approve &amp; complete</button>
           <button className="quiet" disabled={!!busy} aria-expanded={form === 'revision'}
             onClick={() => toggle('revision')}>Request changes</button>
-        </> : <span className="pill">Awaiting admin approval</span>)}
-        {!task.is_blocked && <button className="quiet" disabled={!!busy} aria-expanded={form === 'blocker'}
+        </> : <span className="pill">{reviewLabel}</span>)}
+        {canBlock && !task.is_blocked && <button className="quiet" disabled={!!busy} aria-expanded={form === 'blocker'}
           onClick={() => toggle('blocker')}>Flag blocker</button>}
         {admin && <button className="quiet" disabled={!!busy} aria-expanded={form === 'reassign'}
           onClick={() => toggle('reassign')}>Reassign</button>}
       </div>
-      {form && (form !== 'revision' || review) && <ActionForm key={form} kind={form} {...{ task, employees, busy, submit }}/>}
+      {showForm && <ActionForm key={form} kind={form} {...{ task, employees, busy, submit }}/>}
     </>}
   </>
 }
@@ -181,6 +186,9 @@ function Metadata({ task, sprints, admin, save, busy }) {
   return <>
     <dl className="details">
       <dt>Assignee</dt><dd>{task.assigned_employee?.full_name || 'Unassigned'}</dd>
+      <dt>Peer reviewer</dt><dd>{task.reviewer
+        ? <>{task.reviewer.full_name} · <span className="capitalize">{task.reviewer.skill_tier}</span></>
+        : 'Not assigned'}</dd>
       <dt>Sprint</dt>
       <dd>{editable ? <select aria-label="Sprint" value={task.sprint_id ?? (task.assigned_employee ? 'none' : '')}
         disabled={!!busy} onChange={e => {

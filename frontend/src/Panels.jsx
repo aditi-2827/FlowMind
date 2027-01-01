@@ -23,11 +23,12 @@ export function Badge({ label }) {
   return <span className="pill badge" data-label={label}><i aria-hidden="true"/>{label}</span>
 }
 
-export function Actions({ task, busy, update, admin, canExecute }) {
-  if (['assigned', 'in_progress'].includes(task.status) && !canExecute(task)) {
+export function Actions({ task, busy, update, taskAccess }) {
+  const { isAssignee, isReviewer, reviewLabel } = taskAccess(task)
+  if (['assigned', 'in_progress'].includes(task.status) && !isAssignee) {
     return <span className="pill">{statuses[task.status]}</span>
   }
-  if (task.status === 'in_review' && !admin) return <span className="pill">Awaiting review</span>
+  if (task.status === 'in_review' && !isReviewer) return <span className="pill">{reviewLabel}</span>
   const action = {
     assigned: ['Start work', 'in_progress'],
     in_progress: ['Submit for review', 'in_review'],

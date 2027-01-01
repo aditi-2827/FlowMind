@@ -69,7 +69,9 @@ export function Summary({ active, tasks, now, attention, chooseSpace, scope, ...
       </section>
       <section className="card"><h2>Needs attention</h2>
         {!attention.length && <p>No items need attention.</p>}
-        {attention.map(t => <Ticket key={t.id} task={t} {...ticket}><span className="pill">{statuses[t.status]}</span></Ticket>)}
+        {attention.map(t => <Ticket key={t.id} task={t} {...ticket}>
+          <span className="pill">{t.status === 'in_review' ? ticket.taskAccess(t).reviewLabel : statuses[t.status]}</span>
+        </Ticket>)}
       </section>
     </div>
     <h2>Spaces</h2>
@@ -88,7 +90,7 @@ export function Personal({ tasks, children, ...ticket }) {
     .sort((a,b) => ranks[a.predicted_tier] - ranks[b.predicted_tier] || utcMillis(a.suggested_deadline_utc) - utcMillis(b.suggested_deadline_utc))
   const review = tasks.filter(t => t.status === 'in_review')
   return <div className="brief">{children}
-    {[[active,'Assigned to me'],[review,'In review · Waiting approval']].map(([rows,title]) =>
+    {[[active,'Assigned to me'],[review,'In review']].map(([rows,title]) =>
       <section className="card" key={title}><h2>{title} <code>{rows.length}</code></h2>
         {!rows.length && <p>No tasks here.</p>}
         {rows.map(t => <Ticket key={t.id} task={t} {...ticket}/>)}
@@ -113,7 +115,7 @@ export function Planning({ sprints, tasks, now, active, create, run, ...ticket }
       return <section className="card" key={s.id}>
         <SprintInfo sprint={s} tasks={rows} now={now}/>
         {rows.map(t => <Ticket key={t.id} task={t} {...ticket}>
-          <span className="pill">{statuses[t.status]}</span>
+          <span className="pill">{t.status === 'in_review' ? ticket.taskAccess(t).reviewLabel : statuses[t.status]}</span>
           {t.status !== 'completed' && <span onClick={e => e.stopPropagation()}>{move(t)}</span>}
         </Ticket>)}
         {s.status === 'planned' ?
