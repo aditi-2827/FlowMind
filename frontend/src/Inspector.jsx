@@ -218,7 +218,9 @@ function Metadata({ task, sprints, admin, save, busy }) {
 
 function Assignment({ task, webhook }) {
   const person = task.assigned_employee
-  const manual = task.assignment_reason.startsWith('Manual override:')
+  const provenance = task.assignment_reason.startsWith('Manual override:') ? 'Manual override'
+    : task.assignment_reason.startsWith('Voluntarily claimed') ? 'Voluntarily claimed'
+    : 'Auto-assigned'
   return <section className="assignmentReadout">
     <h3>Explainable assignment engine</h3>
     <dl className="details">
@@ -230,7 +232,7 @@ function Assignment({ task, webhook }) {
     <div className={person ? 'decision winner' : 'decision'}>
       <div className="facts">
         <strong>{person?.full_name || (task.status === 'backlog' ? 'Backlog · Awaiting assignment' : 'Escalated · Unassigned')}</strong>
-        {person && <span className="pill confirmed"><Check/>{manual ? 'Manual override' : 'Auto-assigned'}</span>}
+        {person && <span className="pill confirmed"><Check/>{provenance}</span>}
       </div>
       {person && <p>{person.skill_tier} · <code>{minutes(person.current_workload_minutes)} / {person.daily_capacity_minutes}m</code></p>}
       <p className="reason preserve">{task.assignment_reason}</p>
