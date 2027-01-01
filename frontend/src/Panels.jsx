@@ -1,3 +1,4 @@
+import { minutes } from './lib/minutes'
 import { useMemo } from 'react'
 import { motion } from 'framer-motion'
 import { ChevronDown, MessageSquare, RefreshCw, LoaderCircle } from 'lucide-react'
@@ -82,7 +83,7 @@ export function Ticket({ task: t, inspect, spaces, selected, list = true, childr
     </span>
     <button className="subject" aria-pressed={selected === t.id}>{t.title}</button>
     <Badge label={t.predicted_tier}/>
-    <span className="timing"><code>{Math.round(t.estimated_minutes)}m</code><Deadline task={t}/></span>
+    <span className="timing"><code>{minutes(t.estimated_minutes)}m</code><Deadline task={t}/></span>
     <span className="owner">{name ? <><Initials name={name}/>{list && name}</> : statuses[t.status]}</span>
     {children || <Actions task={t} {...actions}/>}
   </article>
@@ -128,7 +129,7 @@ export function Team({ employees, loading, tasks, inspect, availability, busy, c
           e.specializations.split(',').map((tag,i) => <span className="tag" key={i}>{tag.trim()}</span>) : '—'}</div></td>
         <td><div className="flex flex-wrap gap-1">{tasks.filter(t => t.assigned_employee?.id === e.id && t.status !== 'completed')
           .map(t => <button className="chip" key={t.id} onClick={() => inspect(t.id)}><code>FM-{t.id}</code></button>)}</div></td>
-        <td><code>{used} / {capacity}m</code></td>
+        <td><code>{minutes(used)} / {capacity}m</code></td>
         <td><div className={near ? 'usage near' : 'usage'}>
           <div className="track"><div style={{ width: Math.min(100, percent ?? 0) + '%' }}/></div>
           <code>{percent === null ? '—' : percent + '%'}</code>

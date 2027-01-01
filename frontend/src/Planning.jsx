@@ -1,3 +1,4 @@
+import { minutes } from './lib/minutes'
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { LoaderCircle, Plus } from 'lucide-react'
@@ -48,7 +49,7 @@ function SprintInfo({ sprint, tasks, now }) {
       <code>{timestamp(sprint.start_date).slice(0,10)} – {timestamp(sprint.end_date).slice(0,10)} UTC</code>
       {Number.isFinite(days) && <span>{days < 0 ? 'Window ended' : days + ' days remaining'}</span>}
       <span><code>{done} / {count}</code> completed</span>
-      <code>{tasks.reduce((sum,t) => sum + t.estimated_minutes, 0).toFixed(2)} min</code>
+      <code>{minutes(tasks.reduce((sum,t) => sum + t.estimated_minutes, 0))} min</code>
     </div>
     <div className="measure"><div style={{ width: (count ? 100 * done / count : 0) + '%' }}/></div>
   </div>

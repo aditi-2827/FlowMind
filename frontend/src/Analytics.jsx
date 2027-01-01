@@ -1,3 +1,4 @@
+import { minutes } from './lib/minutes'
 import { ArrowRight } from 'lucide-react'
 import { Badge } from './Panels'
 import { Delivery, timestamp } from './Deadline'
@@ -59,7 +60,7 @@ function Performance({ rows, openEmployee }) {
             </div>
           </td>
           <td data-label="Workload">
-            <code>{row.current_workload_minutes} / {row.daily_capacity_minutes}m</code>
+            <code>{minutes(row.current_workload_minutes)} / {row.daily_capacity_minutes}m</code>
             <Bar value={row.utilization_pct}/>
             <div className="flex flex-wrap gap-1"><code>{format(row.utilization_pct, '%')}</code>
               {row.utilization_pct >= 80 && <span className="tag">Near capacity</span>}</div>

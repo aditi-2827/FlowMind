@@ -1,3 +1,4 @@
+import { minutes } from './lib/minutes'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { AnimatePresence, LayoutGroup, motion } from 'framer-motion'
 import { Check, LoaderCircle, X, House } from 'lucide-react'
@@ -99,7 +100,7 @@ function MyWorkload({ profile, tasks }) {
         <span className="tag" key={tag}>{tag}</span>)}
     </div>
     <div className="flex items-center flex-wrap gap-2">
-      <code>{used} / {capacity}m</code>
+      <code>{minutes(used)} / {capacity}m</code>
       <code>{Math.round(percent)}%</code>
       {percent >= 80 && <span className="tag">Near capacity</span>}
     </div>
@@ -143,10 +144,15 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   const version = useRef(0)
   const requestId = useRef(0)
   const reportSelection = useRef(null)
-  const refresh = useCallback(async (first = false) => {
+  const loading = useRef(false)
+  const refresh = useCallback(async ({ first = false, silent = false } = {}) => {
+    if (silent && loading.current) return
+    loading.current = true
     const id = ++version.current
-    setRefreshing(true)
-    setError('')
+    if (!silent) {
+      setRefreshing(true)
+      setError('')
+    }
     try {
       if (!first) {
         const current = await api.getMe()
@@ -158,6 +164,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
       async function loadReport(params = {}) {
         try { return await api.getAnalytics(params) }
         catch (err) {
+          if (silent) throw err
           reportErrors[params.space_id || ''] = err.message
           return null
         }
@@ -192,6 +199,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     } catch (err) {
       if (id === version.current) {
         setConnected(false)
+        if (silent) return
         setError(err.message)
         // A ticket write may have succeeded even if another workspace endpoint failed.
         setThreadRevision(n => n + 1)
@@ -199,14 +207,43 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     } finally {
       if (id === version.current) {
         setInitial(false)
-        setRefreshing(false)
+        loading.current = false
+        if (!silent) setRefreshing(false)
       }
     }
   }, [admin, profile.id, profile.role, setProfile])
   useEffect(() => {
-    refresh(true)
+    refresh({ first: true })
     return () => { version.current = -1 }
   }, [refresh])
+
+  const lastSync = useRef(0)
+  useEffect(() => {
+    if (busy || initial) return
+    let interval
+    function sync() {
+      const now = Date.now()
+      if (document.visibilityState !== 'visible' || now - lastSync.current < 3000 || loading.current) return
+      lastSync.current = now
+      refresh({ silent: true })
+    }
+    function schedule() {
+      clearInterval(interval)
+      if (document.visibilityState === 'visible') interval = setInterval(sync, 15000)
+    }
+    function visibilityChanged() {
+      schedule()
+      sync()
+    }
+    schedule()
+    window.addEventListener('focus', sync)
+    document.addEventListener('visibilitychange', visibilityChanged)
+    return () => {
+      clearInterval(interval)
+      window.removeEventListener('focus', sync)
+      document.removeEventListener('visibilitychange', visibilityChanged)
+    }
+  }, [refresh, busy, initial])
   useEffect(() => {
     if (!notice) return
     const timer = setTimeout(() => setNotice(''), 3400)
@@ -338,6 +375,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   }
   async function run(key, action) {
     if (busy) return
+    if (key === 'finish' || key.startsWith('start-')) setNotice('')
     setBusy(key)
     setError('')
     try {

@@ -1,3 +1,4 @@
+import { minutes } from './lib/minutes'
 import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { Check, X } from 'lucide-react'
@@ -82,10 +83,10 @@ function employeeLabel(e) {
   const used = e.current_workload_minutes
   const cap = e.daily_capacity_minutes
   const percent = cap > 0 ? Math.round(100 * used / cap) + '%' : '—'
-  return e.full_name + ' · ' + tier + ' · ' + used + ' / ' + cap + 'm (' + percent + ')'
+  return e.full_name + ' · ' + tier + ' · ' + minutes(used) + ' / ' + cap + 'm (' + percent + ')'
 }
 
-function ActionForm({ kind, employees, submit, busy }) {
+function ActionForm({ kind, task, employees, submit, busy }) {
   const [text, setText] = useState('')
   const [owner, setOwner] = useState('')
   const [label, placeholder, button] = {
@@ -94,20 +95,32 @@ function ActionForm({ kind, employees, submit, busy }) {
     reassign: ['Override reason', 'Balancing sprint workload', 'Confirm reassignment'],
   }[kind]
   const override = kind === 'reassign'
+  const options = override ? employees
+    .filter(e => e.is_available && e.role !== 'admin' && e.id !== task.assigned_employee?.id)
+    .map(e => {
+      const free = e.daily_capacity_minutes * 100 - Math.round(e.current_workload_minutes * 100)
+      return { e, free: free / 100, fits: free >= Math.round(task.estimated_minutes * 100) }
+    }) : []
+  const valid = !override || options.some(({ e, fits }) => fits && String(e.id) === owner)
   return <form className="editBox" onSubmit={e => {
     e.preventDefault()
-    if (text.trim()) submit(text.trim(), Number(owner))
+    if (valid && text.trim()) submit(text.trim(), Number(owner))
   }}>
     {override && <label>New assignee
       <select required value={owner} onChange={e => setOwner(e.target.value)}>
         <option value="">Select an available employee</option>
-        {employees.filter(e => e.is_available === true && e.role !== 'admin').map(e =>
-          <option key={e.id} value={e.id}>{employeeLabel(e)}</option>)}
+        {options.map(({ e, free, fits }) =>
+          <option key={e.id} value={e.id} disabled={!fits}>
+            {employeeLabel(e)} · {minutes(free)}m free{!fits && ' · Insufficient capacity'}
+          </option>)}
       </select>
+      {!options.some(o => o.fits) && <span role="status">
+        No other available employee has the required {minutes(task.estimated_minutes)}m free.
+      </span>}
     </label>}
     <label>{label}<textarea required rows={2} value={text} placeholder={placeholder}
       onChange={e => setText(e.target.value)}/></label>
-    <button className="quiet" disabled={!!busy || !text.trim() || (override && !owner)}>{button}</button>
+    <button className="quiet" disabled={!!busy || !text.trim() || !valid}>{button}</button>
   </form>
 }
 
@@ -153,7 +166,7 @@ function Workflow({ task, admin, employees, busy, save }) {
         {admin && <button className="quiet" disabled={!!busy} aria-expanded={form === 'reassign'}
           onClick={() => toggle('reassign')}>Reassign</button>}
       </div>
-      {form && (form !== 'revision' || review) && <ActionForm key={form} kind={form} {...{ employees, busy, submit }}/>}
+      {form && (form !== 'revision' || review) && <ActionForm key={form} kind={form} {...{ task, employees, busy, submit }}/>}
     </>}
   </>
 }
@@ -210,7 +223,7 @@ function Assignment({ task, webhook }) {
         <strong>{person?.full_name || (task.status === 'backlog' ? 'Backlog · Awaiting assignment' : 'Escalated · Unassigned')}</strong>
         {person && <span className="pill confirmed"><Check/>{manual ? 'Manual override' : 'Auto-assigned'}</span>}
       </div>
-      {person && <p>{person.skill_tier} · <code>{person.current_workload_minutes} / {person.daily_capacity_minutes}m</code></p>}
+      {person && <p>{person.skill_tier} · <code>{minutes(person.current_workload_minutes)} / {person.daily_capacity_minutes}m</code></p>}
       <p className="reason preserve">{task.assignment_reason}</p>
     </div>
     <div className="facts">n8n Webhook
