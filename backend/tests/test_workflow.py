@@ -76,7 +76,7 @@ def test_peer_domain_and_sticky_review(peers):
         assert db.get(Employee, 1).role == "employee"
         db.get(Employee, 3).specializations = "api"
     path = "/tasks/1/status"
-    assert client.patch(path, json={"status": "in_progress"}).status_code == 200
+    assert client.patch(path, headers=worker_headers("other"), json={"status": "in_progress"}).status_code == 200
     result = client.patch(path, headers=worker_headers(), json={"status": "in_review"})
     assert result.json()["reviewer_id"] == 1
     events = [json.loads(e["details"]) for e in client.get("/tasks/1/activity").json()
@@ -138,7 +138,7 @@ def test_review_cleared_on_ownership_change(peers, action):
     assert task["reviewer_id"] is task["reviewer"] is None
 
 
-def test_peer_collaboration_and_inbox_without_approval(peers):
+def test_peer_collaboration_and_inbox(peers):
     client, _ = peers
     submit_for_review(client, 1)
     peer, third = worker_headers("other"), worker_headers("third")
@@ -157,10 +157,8 @@ def test_peer_collaboration_and_inbox_without_approval(peers):
             assert response.status_code == (200 if allowed else 403)
             if allowed:
                 assert response.json()
-    for state in ("completed", "in_progress"):
-        assert client.patch("/tasks/1/status", headers=peer, json={"status": state}).status_code == 403
     assert client.patch("/tasks/1/blocker", headers=peer, json={"is_blocked": False}).status_code == 403
-    assert client.patch("/tasks/1/status", json={"status": "in_progress"}).is_success
+    assert client.patch("/tasks/1/status", headers=peer, json={"status": "in_progress"}).is_success
     assert not any(i["task_id"] == 1 for i in client.get("/notifications", headers=peer).json()["items"])
 
 
@@ -232,7 +230,7 @@ def test_sprint_priority_capacity_and_rollover(workflow):
     assert fast["sprint_id"] == sid and fast["status"] == "unassigned"
     assert client.patch("/tasks/1/sprint", json={"sprint_id": sid}).status_code == 200
     submit_for_review(client, 1)
-    assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
+    assert client.patch("/tasks/1/status", headers=worker_headers("other"), json={"status": "completed"}).status_code == 200
     client.patch(f"/tasks/{high['id']}/blocker", json={"is_blocked": True, "blocker_reason": "Waiting"})
     summary = client.get("/sprints").json()[0]
     assert summary["task_counts"]["blocked"] == 1 and summary["total_estimated_minutes"] == 630.7
@@ -265,16 +263,16 @@ def test_review_gate_and_change_request(workflow):
     assert client.get("/spaces").json()[0]["in_review_count"] == 1
     assert "review" in {i["kind"] for i in client.get("/notifications").json()["items"]}
     note = {"status": "in_progress", "note": "Please add tests"}
-    changed = client.patch(path, json=note).json()
+    changed = client.patch(path, headers=worker_headers("other"), json=note).json()
     assert changed["comment_count"] == 1
     assert client.get("/tasks/1/comments").json()[0]["body"] == note["note"]
     assert note["note"] in client.get("/tasks/1/activity").text
     assert patch("in_review").status_code == 200
     assert workload(client) == [0, 100]
     client.patch("/tasks/1/blocker", json={"is_blocked": True, "blocker_reason": "Waiting"})
-    done = client.patch(path, json={"status": "completed"}).json()
+    done = client.patch(path, headers=worker_headers("other"), json={"status": "completed"}).json()
     assert done["actual_minutes"] >= 0.01 and done["completed_at"] and not done["is_blocked"]
-    assert client.patch(path, json={"status": "completed"}).json() == done
+    assert client.patch(path, headers=worker_headers("other"), json={"status": "completed"}).json() == done
     assert workload(client) == [0, 69.3]
 
 
@@ -324,7 +322,7 @@ def test_reassign_availability_and_release(workflow):
     assert workload(client) == [0, 69.3]
     assert client.patch(path, json=payload).json()["status"] == "assigned"
     submit_for_review(client, 1, "other")
-    assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
+    assert client.patch("/tasks/1/status", headers=worker_headers(), json={"status": "completed"}).status_code == 200
     assert client.patch(path, json=payload).status_code == 400
     events = {e["event_type"] for e in client.get("/audit-logs").json()}
     assert {"TASK_REASSIGNED", "EMPLOYEE_AVAILABILITY_CHANGED"} <= events
@@ -374,7 +372,9 @@ def test_fractional_reservations(workflow, monkeypatch):
     assert workload(client) == [0, 400.35]
     for ticket in tickets:
         submit_for_review(client, ticket["id"])
-        assert client.patch(f"/tasks/{ticket['id']}/status", json={"status": "completed"}).status_code == 200
+        result = client.patch(f"/tasks/{ticket['id']}/status", headers=worker_headers("other"),
+                              json={"status": "completed"})
+        assert result.status_code == 200
     assert workload(client) == [0, 0]
 
 
@@ -406,3 +406,58 @@ def test_assignee_only_execution(workflow):
         allowed = client.patch(path, headers=worker_headers(), json={"status": state})
         assert allowed.status_code == 200
         assert allowed.json()["status"] == state
+
+
+@pytest.mark.parametrize("target", ["completed", "in_progress"])
+@pytest.mark.parametrize("actor,code", [
+    ("other", 200), ("worker", 403), ("admin", 403), ("third", 403), ("missing", 400),
+])
+def test_peer_review_permissions(peers, actor, code, target):
+    from backend.app.models import Task
+
+    client, sessions = peers
+    submit_for_review(client, 1)
+    with sessions.begin() as db:
+        task = db.get(Task, 1)
+        assert task.reviewer_id == 1
+        task.is_blocked = True
+        task.blocker_reason = "Pending feedback"
+        if actor == "missing":
+            task.reviewer_id = None
+
+    headers = worker_headers("other" if actor == "missing" else actor)
+    path = "/tasks/1/status"
+    payload = {"status": target, "note": "Add regression coverage"}
+    urls = ["/tasks", "/employees", "/tasks/1/comments", "/audit-logs"]
+    before = [client.get(url).json() for url in urls]
+    result = client.patch(path, headers=headers, json=payload)
+    assert result.status_code == code
+    data = result.json()
+    if code != 200:
+        if actor == "missing":
+            message = "No peer reviewer is assigned to this task."
+        elif target == "in_progress":
+            message = "Only the assigned peer reviewer can request changes on this task."
+        elif actor == "worker":
+            message = "You cannot approve your own task; wait for your assigned peer reviewer."
+        else:
+            message = "Only the assigned peer reviewer can approve this task."
+        assert data["detail"] == message
+        assert [client.get(url).json() for url in urls] == before
+        return
+
+    assert data["status"] == target and data["reviewer_id"] == 1
+    event = client.get("/audit-logs").json()[0]
+    assert event["event_type"] == "TASK_STATUS_CHANGED" and event["actor"] == "other"
+    if target == "completed":
+        assert data["completed_at"] and data["actual_minutes"] >= 0.01
+        assert not data["is_blocked"] and data["blocker_reason"] is None
+        assert client.patch(path, headers=headers, json=payload).json() == data
+        assert workload(client) == [0, 69.3, 0]
+    else:
+        comment, = client.get("/tasks/1/comments").json()
+        assert comment["author_id"] == 1 and comment["body"] == payload["note"]
+        assert json.loads(event["details"])["note"] == payload["note"]
+        assert workload(client) == [0, 100, 0]
+        again = client.patch(path, headers=worker_headers(), json={"status": "in_review"})
+        assert again.json()["reviewer_id"] == 1

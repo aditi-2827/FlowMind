@@ -264,17 +264,24 @@ def update_task_status(
             raise HTTPException(403, "Only the assigned employee can start work on this task.")
         if previous == "in_progress" and requested == "in_review":
             raise HTTPException(403, "Only the assigned employee can submit this task for review.")
-    if not admin and not owner:
+    is_reviewer = not admin and current_employee.id == task.reviewer_id
+    if previous == "in_review" and requested in ("completed", "in_progress"):
+        if task.reviewer_id is None:
+            raise HTTPException(400, "No peer reviewer is assigned to this task.")
+        if requested == "completed" and owner:
+            raise HTTPException(403, "You cannot approve your own task; wait for your assigned peer reviewer.")
+        if not is_reviewer:
+            action = "approve" if requested == "completed" else "request changes on"
+            raise HTTPException(403, f"Only the assigned peer reviewer can {action} this task.")
+    elif is_reviewer and previous == requested == "completed":
+        # A retried approval must not release the reservation again.
+        return _task_out(task)
+    elif not admin and not owner:
         raise HTTPException(403, "Task is not assigned to you")
     if requested not in STATUS_TRANSITIONS:
         raise HTTPException(400, "Invalid status")
     if previous == requested:
         return _task_out(task)
-    if not admin:
-        if requested == "completed":
-            raise HTTPException(403, "Submit task for review; an admin must approve completion")
-        if previous == "in_review" and requested == "in_progress":
-            raise HTTPException(403, "Admin access required")
     if requested not in STATUS_TRANSITIONS.get(previous, set()) or task.assigned_employee_id is None:
         raise HTTPException(400, f"Cannot change task status from {previous} to {requested}")
 
