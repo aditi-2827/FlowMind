@@ -86,6 +86,11 @@ class TaskOut(BaseModel):
     actual_minutes: float | None = None
 
 
+class AvailableTask(TaskOut):
+    domain_match: bool
+    has_capacity: bool
+
+
 class TaskCreateAssignResponse(TaskOut):
     n8n_triggered: bool = False
 

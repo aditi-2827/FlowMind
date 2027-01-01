@@ -18,11 +18,15 @@ def _tags(value):
     return {tag.strip().casefold() for tag in (value or "").split(",") if tag.strip()}
 
 
+def task_domains(category, default_categories):
+    return _tags(category) | _tags(default_categories)
+
+
 def review_domains(db, task):
     from ..models import Space
 
     space = db.get(Space, task.space_id) if task.space_id is not None else None
-    return _tags(task.category) | (_tags(space.default_categories) if space else set())
+    return task_domains(task.category, space.default_categories if space else None)
 
 
 def matches_domain(employee, domains):

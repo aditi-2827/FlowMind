@@ -50,6 +50,99 @@ def workload(client):
     return [e["current_workload_minutes"] for e in client.get("/employees").json()]
 
 
+def test_open_queue_order_and_capacity(workflow):
+    from backend.app.models import Task
+
+    client, sessions, _ = workflow
+    now = datetime.now(timezone.utc)
+    with sessions.begin() as db:
+        for number, tier, category, space, minutes, age in [
+            (4, "Critical", "css", 2, 30, 0),
+            (5, "Basic", "API", None, 380.01, 0),
+            (6, "Moderate", "sql", 1, 380, 0),
+            (7, "Critical", "api", None, 133.45, 0),
+            (8, "Critical", "Api", None, 20, 1),
+            (9, "Critical", "API", None, 20, 1),
+        ]:
+            db.add(Task(id=number, title="Queue", description="Test", predicted_tier=tier,
+                        category=category, space_id=space, estimated_minutes=minutes,
+                        classification_confidence=0.9, created_at=now - timedelta(hours=age),
+                        suggested_deadline_utc=now, status="unassigned", assignment_reason="Escalated"))
+        db.get(Task, 2).status = "unassigned"  # Still owned, so not claimable.
+    intake(client)
+    result = client.get("/tasks/available", headers=worker_headers())
+    assert result.status_code == 200
+    rows = result.json()
+    assert [t["id"] for t in rows] == [8, 9, 7, 6, 5, 4, 3]
+    assert [t["domain_match"] for t in rows] == [True] * 5 + [False] * 2
+    assert [t["id"] for t in rows if not t["has_capacity"]] == [5]
+    assert all(t["status"] == "unassigned" and t["assigned_employee"] is None for t in rows)
+
+
+@pytest.mark.parametrize("method,path,message", [
+    ("GET", "/tasks/available", "Open queue claiming is for employees only."),
+    ("POST", "/tasks/3/claim", "Administrator accounts cannot claim tasks."),
+])
+def test_claim_routes_require_employee(workflow, method, path, message):
+    client, _, _ = workflow
+    denied = client.request(method, path)
+    assert denied.status_code == 403 and denied.json()["detail"] == message
+    del client.headers["Authorization"]
+    assert client.request(method, path).status_code == 401
+
+
+def test_claim_fractional_reservation_and_conflicts(workflow):
+    from backend.app.models import Task
+
+    client, sessions, _ = workflow
+    with sessions.begin() as db:
+        task = db.get(Task, 3)
+        task.estimated_minutes = 133.45
+        task.reviewer_id = 2
+    headers = worker_headers()
+    result = client.post("/tasks/3/claim", headers=headers)
+    assert result.status_code == 200
+    task = result.json()
+    assert task["status"] == "assigned" and task["assigned_employee"]["id"] == 2
+    assert task["reviewer_id"] is task["reviewer"] is None
+    assert task["assignment_reason"] == "Voluntarily claimed by Test Worker (senior)."
+    assert task["assigned_employee"]["current_workload_minutes"] == 233.45
+    assert client.get("/tasks/available", headers=headers).json() == []
+    for task_id in (1, 3):
+        conflict = client.post(f"/tasks/{task_id}/claim", headers=headers)
+        assert conflict.status_code == 409
+        assert conflict.json()["detail"] == "This task is no longer available to claim."
+    assert client.post("/tasks/999/claim", headers=headers).status_code == 404
+    assert workload(client) == [0, 233.45]
+    event, = client.get("/audit-logs").json()
+    assert event["actor"] == "worker" and event["event_type"] == "TASK_CLAIMED"
+    details = json.loads(event["details"])
+    assert details["task_id"] == 3 and details["assigned_employee_id"] == 2
+    assert details["remaining_before"] == 380 and details["remaining_after"] == 246.55
+
+
+def test_claim_requires_availability_and_exact_capacity(workflow):
+    from backend.app.models import Task
+
+    client, sessions, _ = workflow
+    path = "/tasks/3/claim"
+    paused = client.post(path, headers=worker_headers("other"))
+    assert paused.status_code == 400
+    assert paused.json()["detail"] == "Resume availability before claiming a new task."
+    with sessions.begin() as db:
+        db.get(Task, 3).estimated_minutes = 380.01
+    denied = client.post(path, headers=worker_headers())
+    assert denied.status_code == 400
+    assert denied.json()["detail"] == (
+        "Not enough remaining capacity to claim this task (380.00m free, 380.01m needed).")
+    assert workload(client) == [0, 100]
+    assert client.get("/audit-logs").json() == []
+    with sessions.begin() as db:
+        db.get(Task, 3).estimated_minutes = 380
+    assert client.post(path, headers=worker_headers()).status_code == 200
+    assert workload(client) == [0, 480]
+
+
 def test_self_pause_preserves_work_and_reviews(workflow):
     client, _, _ = workflow
     submit_for_review(client, 2, "other")

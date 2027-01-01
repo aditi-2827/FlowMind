@@ -9,10 +9,12 @@ from ..auth import get_current_employee, require_admin
 from ..database import get_db
 from ..models import AuditLog, Employee, Task, Space, Sprint, TaskComment, utc_now
 from ..schemas import (
-    BacklogOut, TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
+    AvailableTask, BacklogOut, TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
     TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut, TaskStatusUpdate,
 )
-from ..services.assignment_service import matches_domain, review_domains, select_best_employee, select_peer_reviewer
+from ..services.assignment_service import (
+    TASK_RANK, matches_domain, review_domains, select_best_employee, select_peer_reviewer, task_domains,
+)
 from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook
 from ..services.ml_service import (
     ClassifierUnavailable, DurationUnavailable, classify_task, estimate_task_duration,
@@ -234,6 +236,70 @@ def list_tasks(
         query = query.filter(Task.status == "backlog")
     tasks = query.order_by(Task.created_at.desc()).all()
     return [_task_out(task) for task in tasks]
+
+
+@router.get("/available", response_model=list[AvailableTask])
+def available_tasks(
+    employee: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+):
+    if employee.role == "admin":
+        raise HTTPException(403, "Open queue claiming is for employees only.")
+    remaining = employee.daily_capacity_minutes - employee.current_workload_minutes
+    rows = (db.query(Task, Space.default_categories)
+            .outerjoin(Space, Space.id == Task.space_id)
+            .options(joinedload(Task.reviewer))
+            .filter(Task.status == "unassigned", Task.assigned_employee_id.is_(None)))
+    queue = [
+        AvailableTask(
+            **_task_out(task).model_dump(),
+            domain_match=matches_domain(employee, task_domains(task.category, categories)),
+            has_capacity=round_half_up(task.estimated_minutes) <= remaining,
+        )
+        for task, categories in rows
+    ]
+    return sorted(queue, key=lambda t: (
+        not t.domain_match, -TASK_RANK.get(t.predicted_tier.casefold(), -1), t.created_at, t.id,
+    ))
+
+
+@router.post("/{task_id}/claim", response_model=TaskOut)
+def claim_task(
+    task_id: int,
+    employee: Employee = Depends(get_current_employee),
+    db: Session = Depends(get_db),
+):
+    if employee.role == "admin":
+        raise HTTPException(403, "Administrator accounts cannot claim tasks.")
+    task = get_task(db, task_id, lock=True)
+    if task.status != "unassigned" or task.assigned_employee_id is not None:
+        raise HTTPException(409, "This task is no longer available to claim.")
+
+    # Lock task before employee, refreshing the profile loaded during authentication.
+    db.refresh(employee, with_for_update=True)
+    if employee.role == "admin":
+        raise HTTPException(403, "Administrator accounts cannot claim tasks.")
+    if not employee.is_available:
+        raise HTTPException(400, "Resume availability before claiming a new task.")
+    needed = round_half_up(task.estimated_minutes)
+    remaining = employee.daily_capacity_minutes - employee.current_workload_minutes
+    if needed > remaining:
+        raise HTTPException(400, "Not enough remaining capacity to claim this task "
+                            f"({remaining:.2f}m free, {needed:.2f}m needed).")
+
+    task.reviewer = None
+    task.assigned_employee = employee
+    task.status = "assigned"
+    task.assignment_reason = f"Voluntarily claimed by {employee.full_name} ({employee.skill_tier})."
+    employee.current_workload_minutes += needed
+    audit(db, employee, "TASK_CLAIMED", task_id=task.id, title=task.title,
+          assigned_employee_id=employee.id, estimated_minutes=float(needed),
+          daily_capacity_minutes=employee.daily_capacity_minutes,
+          remaining_before=float(remaining), remaining_after=float(remaining - needed))
+    db.flush()
+    result = _task_out(task)
+    db.commit()
+    return result
 
 
 STATUS_TRANSITIONS = {
