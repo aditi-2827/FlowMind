@@ -3,7 +3,7 @@ import { useState } from 'react'
 import { motion } from 'framer-motion'
 import { LoaderCircle, Plus } from 'lucide-react'
 import { api } from './lib/api'
-import { Ticket, statuses } from './Panels'
+import { Badge, Ticket, statuses } from './Panels'
 import { timestamp, utcMillis } from './Deadline'
 
 export function SpaceSelect({ spaces, value, change, placeholder }) {
@@ -84,7 +84,36 @@ export function Summary({ active, tasks, now, attention, chooseSpace, scope, ...
   </div>
 }
 
-export function Personal({ tasks, pending, children, ...ticket }) {
+function OpenQueue({ tasks, spaces, available, claimingTaskId, claimError, onClaim }) {
+  return <section className="card">
+    <h2>Available to claim <code>{tasks.length}</code></h2>
+    {claimError && <p role="alert">{claimError}</p>}
+    {!tasks.length && !claimError && <p>No unassigned tasks waiting to be claimed.</p>}
+    {!available && tasks.length > 0 && <p>Resume intake to claim</p>}
+    {tasks.map(task => {
+      const space = spaces.find(s => s.id === task.space_id)
+      return <article key={task.id} className="facts claimRow">
+        <code>FM-{task.id}</code>
+        <span className="tag capitalize">{task.work_type}</span>
+        {space && <code>{space.key}</code>}
+        <strong className="subject">{task.title}</strong>
+        <Badge label={task.predicted_tier}/>
+        <code>{minutes(task.estimated_minutes)}m</code>
+        {task.domain_match && <span className="flex items-center gap-2">
+          <i aria-hidden="true" className="dot live"/>Domain match
+        </span>}
+        <span className="pill">{task.has_capacity ? 'Fits capacity' : 'Insufficient capacity'}</span>
+        <button className="quiet" disabled={claimingTaskId != null || !available || !task.has_capacity}
+          onClick={() => onClaim(task.id)}>
+          {claimingTaskId === task.id ? 'Claiming...' : 'Claim task'}
+        </button>
+      </article>
+    })}
+  </section>
+}
+
+export function Personal({ tasks, pending, availableTasks, available, claimingTaskId, claimError, onClaim,
+  children, ...ticket }) {
   const ranks = { Critical: 0, Moderate: 1, Basic: 2 }
   const active = tasks.filter(t => ['assigned','in_progress'].includes(t.status))
     .sort((a,b) => ranks[a.predicted_tier] - ranks[b.predicted_tier] || utcMillis(a.suggested_deadline_utc) - utcMillis(b.suggested_deadline_utc))
@@ -95,6 +124,7 @@ export function Personal({ tasks, pending, children, ...ticket }) {
         {!rows.length && <p>{rows === pending ? 'No reviews pending.' : 'No tasks here.'}</p>}
         {rows.map(t => <Ticket key={t.id} task={t} {...ticket}/>)}
       </section>)}
+    <OpenQueue tasks={availableTasks} spaces={ticket.spaces} {...{ available, claimingTaskId, claimError, onClaim }}/>
   </div>
 }
 

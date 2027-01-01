@@ -35,7 +35,9 @@ async function request(path, { method = 'GET', body, publicRoute = false, signal
     const detail = data?.detail
     if (response.status === 403) throw new Error(typeof detail === 'string' ? detail : 'Permission denied.')
     if (Array.isArray(detail)) throw new Error(detail.map(e => e.loc.at(-1) + ': ' + e.msg).join('. '))
-    throw new Error(typeof detail === 'string' ? detail : 'Request failed (HTTP ' + response.status + ')')
+    const error = new Error(typeof detail === 'string' ? detail : 'Request failed (HTTP ' + response.status + ')')
+    error.status = response.status
+    throw error
   }
   if (!data) throw new Error('The API returned an unexpected response.')
   return data
@@ -63,6 +65,8 @@ export const api = {
     window.dispatchEvent(new Event('flowmind-session'))
   },
   getTasks: params => filtered('/tasks', params),
+  getAvailableTasks: () => request('/tasks/available'),
+  claimTask: taskId => post('/tasks/' + taskId + '/claim'),
   getSpaces: () => request('/spaces'),
   getSprints: () => request('/sprints'),
   createSprint: body => post('/sprints', body),

@@ -7,6 +7,7 @@ import { Deadline, timestamp } from './Deadline'
 import { Badge, Initials, statuses } from './Panels'
 
 const labels = {
+  TASK_CLAIMED: 'Voluntarily claimed',
   REVIEWER_ASSIGNED: 'Peer reviewer assigned',
   TASK_CREATED_BACKLOG: 'Added to backlog', TASK_CLASSIFIED: 'Classified by ML',
   TASK_ASSIGNED: 'Assigned', TASK_ESCALATED: 'Escalated', TASK_STATUS_CHANGED: 'Status updated',

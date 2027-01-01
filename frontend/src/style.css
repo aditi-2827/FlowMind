@@ -416,7 +416,8 @@ table[aria-label="Audit log"] .skeleton td { height: 56px; }
 .brief .card > h2,.sprintInfo,.facts:has(h2) { margin-bottom:8px; }
 .facts { gap:12px; }
 .statusLine { display:flex; justify-content:space-between; border-top:1px solid var(--line); padding:8px 0; }
-.brief .ticket { padding:12px 0; border-top:1px solid var(--line); }
+.brief .ticket, .claimRow { padding:12px 0; border-top:1px solid var(--line); }
+.claimRow .subject { min-width:0; overflow-wrap:anywhere; }
 .ticket { transition:background 120ms; }
 .ticketMeta { gap:4px; }
 .ticket .pill { padding:0 8px; }

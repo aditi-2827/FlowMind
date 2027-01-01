@@ -153,6 +153,8 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
   const [availabilityPending, setAvailabilityPending] = useState(false)
+  const [claimingTaskId, setClaimingTaskId] = useState(null)
+  const [claimError, setClaimError] = useState('')
   const [availabilityError, setAvailabilityError] = useState('')
   const profileRevision = useRef(0)
   const [refreshing, setRefreshing] = useState(false)
@@ -209,9 +211,11 @@ export default function Workspace({ profile, setProfile, Navbar }) {
           return null
         }
       }
-      const [tasks, spaces, sprints, inbox, employees, logs, report] = await Promise.all([
+      const [tasks, spaces, sprints, inbox, employees, logs, report, queue] = await Promise.all([
         api.getTasks(), api.getSpaces(), api.getSprints(), api.getNotifications(),
         admin ? api.employees() : [], admin ? api.logs() : [], admin ? loadReport() : null,
+        admin ? null : api.getAvailableTasks().then(availableTasks => ({ availableTasks }),
+          err => ({ queueError: err.message })),
       ])
       if (id !== version.current) return
       // Preload space reports so scope changes never wait on a request.
@@ -219,6 +223,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
       const now = Date.now()
       setConnected(true)
       setData(old => ({ tasks, spaces, sprints, inbox, employees, logs, now,
+        availableTasks: queue?.availableTasks ?? old?.availableTasks ?? [], queueError: queue?.queueError,
         reports: { ...old?.reports, '': report }, reportErrors: { ...reportErrors } }))
       setInitial(false)
       if (admin) {
@@ -252,6 +257,30 @@ export default function Workspace({ profile, setProfile, Navbar }) {
       }
     }
   }, [admin, profile.id, profile.role, setProfile])
+
+  async function handleClaimTask(taskId) {
+    if (admin || claimingTaskId != null || !profile.is_available) return
+    setClaimingTaskId(taskId)
+    setClaimError('')
+    try {
+      const claimed = await api.claimTask(taskId)
+      if (version.current === -1) return
+      setData(old => ({ ...old,
+        availableTasks: old.availableTasks.filter(t => t.id !== taskId),
+        tasks: [claimed, ...old.tasks.filter(t => t.id !== taskId)],
+      }))
+      await refresh()
+    } catch (err) {
+      setClaimError(err.message)
+      if (err.status === 409 && version.current !== -1) {
+        setData(old => ({ ...old, availableTasks: old.availableTasks.filter(t => t.id !== taskId) }))
+        await refresh()
+      }
+    } finally {
+      setClaimingTaskId(null)
+    }
+  }
+
   useEffect(() => {
     refresh({ first: true })
     return () => { version.current = -1 }
@@ -534,7 +563,10 @@ export default function Workspace({ profile, setProfile, Navbar }) {
         <div className="content">
           {view === home && (admin
             ? <Summary tasks={scoped} {...{ active, now, attention, chooseSpace, scope }} {...ticket}/>
-            : <Personal tasks={queues[all]} pending={queues['Needs my review']} {...ticket}>{workload}</Personal>)}
+            : <Personal tasks={queues[all]} pending={queues['Needs my review']} {...ticket}
+                availableTasks={data?.availableTasks ?? []} available={profile.is_available}
+                claimingTaskId={claimingTaskId} claimError={claimError || data?.queueError}
+                onClaim={handleClaimTask}>{workload}</Personal>)}
           {view === 'Backlog & Sprints' && <Planning sprints={relevant} tasks={scoped} active={globalSprint}
             now={now} create={() => setDrawer('sprint')} run={run} {...ticket}/>}
           {(view === board || view === list) && <section className="taskView">
