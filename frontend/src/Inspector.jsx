@@ -236,7 +236,7 @@ function Assignment({ task, webhook }) {
       <p className="reason preserve">{task.assignment_reason}</p>
     </div>
     <div className="facts">n8n Webhook
-      <span className="pill">{webhook == null ? 'Not reported' : webhook ? 'Triggered' : 'Not triggered'}</span>
+      <span className="pill">{webhook == null ? 'Not triggered' : webhook ? 'Triggered' : 'Not triggered'}</span>
     </div>
   </section>
 }

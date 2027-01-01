@@ -133,9 +133,9 @@ function Login() {
   return <main className="auth wrap">
     <section className="card authCard">
       <form onSubmit={submit} className="grid gap-4">
-        <div><span className="pill">Employee portal</span>
+        <div><span className="pill">FlowMind Workspace</span>
           <h1>{signup ? 'Create account' : 'Sign in'}</h1>
-          <p>{signup ? 'Set up your employee profile.' : 'Access your tasks and team workload.'}</p>
+          <p>{signup ? 'Set up your employee profile.' : 'Sign in to your workspace.'}</p>
         </div>
         {signup && <label>Full name<input required pattern={String.raw`.*\S.*`} name="full_name" autoComplete="name"/></label>}
         <label>Username<input name="username" required pattern={String.raw`.*\S.*`} autoComplete="username" placeholder="Your username"/></label>
