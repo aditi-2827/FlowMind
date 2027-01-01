@@ -216,7 +216,7 @@ def list_tasks(
     db: Session = Depends(get_db),
 ) -> list[TaskOut]:
     """List tasks visible to the signed-in account, newest first."""
-    query = db.query(Task).options(joinedload(Task.assigned_employee))
+    query = db.query(Task).options(joinedload(Task.assigned_employee), joinedload(Task.reviewer))
     if current_employee.role != "admin":
         query = query.filter(Task.assigned_employee_id == current_employee.id)
     if space_id is not None:

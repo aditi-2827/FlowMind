@@ -77,6 +77,8 @@ class TaskOut(BaseModel):
     suggested_deadline_utc: datetime
     status: str
     assigned_employee: Optional[AssignedEmployeeSummary] = None
+    reviewer_id: Optional[int] = None
+    reviewer: Optional[AssignedEmployeeSummary] = None
     assignment_reason: str
     created_at: datetime
     started_at: datetime | None = None

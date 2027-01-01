@@ -49,6 +49,35 @@ def workload(client):
     return [e["current_workload_minutes"] for e in client.get("/employees").json()]
 
 
+def test_existing_and_new_tasks_have_null_reviewer(workflow):
+    client, _, _ = workflow
+    existing = client.get("/tasks").json()
+    assert existing
+    backlog = intake(client)
+    assigned = intake(client, path="create-and-assign")
+    started = client.patch("/tasks/1/status", headers=worker_headers(), json={"status": "in_progress"})
+    assert started.status_code == 200
+    for task in [*existing, backlog, assigned, started.json()]:
+        assert task["reviewer_id"] is None
+        assert task["reviewer"] is None
+
+
+def test_reviewer_and_assignee_resolve_independently(workflow):
+    from backend.app.models import Employee, Task
+
+    client, sessions, _ = workflow
+    with sessions.begin() as db:
+        db.get(Task, 1).reviewer = db.get(Employee, 1)
+    with sessions() as db:
+        task = db.get(Task, 1)
+        assert task.assigned_employee.id == task.assigned_employee_id == 2
+        assert task.reviewer.id == task.reviewer_id == 1
+    result = next(t for t in client.get("/tasks").json() if t["id"] == 1)
+    assert result["reviewer"]["id"] == result["reviewer_id"] == 1
+    assert result["assigned_employee"]["id"] == 2
+    assert result["reviewer"].keys() == result["assigned_employee"].keys()
+
+
 def test_intake_and_scoped_spaces(workflow):
     client, _, hook = workflow
     task = intake(client)

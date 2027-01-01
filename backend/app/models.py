@@ -76,6 +76,8 @@ class Task(Base):
         CheckConstraint("status IN ('backlog','unassigned','assigned','in_progress','in_review','completed')",
                         name="ck_task_status"),
         CheckConstraint("work_type IN ('task','bug','feature','incident')", name="ck_task_type"),
+        CheckConstraint("reviewer_id IS NULL OR assigned_employee_id IS NULL OR reviewer_id <> assigned_employee_id",
+                        name="ck_tasks_reviewer_not_assignee"),
     )
 
     id = Column(Integer, primary_key=True, index=True)
@@ -88,6 +90,7 @@ class Task(Base):
     suggested_deadline_utc = Column(DateTime(timezone=True), nullable=False)
     status = Column(String, default="assigned", nullable=False)
     assigned_employee_id = Column(Integer, ForeignKey("employees.id"), index=True, nullable=True)
+    reviewer_id = Column(Integer, ForeignKey("employees.id"), nullable=True, index=True)
     assignment_reason = Column(String, nullable=False)
     created_at = Column(DateTime(timezone=True), default=lambda: datetime.now(timezone.utc), nullable=False)
     started_at = Column(DateTime(timezone=True), nullable=True)
@@ -104,7 +107,8 @@ class Task(Base):
         .correlate_except(TaskComment).scalar_subquery()
     )
 
-    assigned_employee = relationship("Employee")
+    assigned_employee = relationship("Employee", foreign_keys=[assigned_employee_id])
+    reviewer = relationship("Employee", foreign_keys=[reviewer_id])
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
