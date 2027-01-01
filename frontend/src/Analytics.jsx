@@ -19,7 +19,8 @@ function Metric({ label, value }) {
 function Comparisons({ rows }) {
   const max = rows.reduce((peak, row) => Math.max(peak, row.estimated_minutes, row.actual_minutes), 0)
   return <section className="card comparisons">
-    <h2>Predicted vs. actual duration</h2>
+    <h2>ML estimation calibration</h2>
+    <p>MAE is the average absolute gap between the model’s estimates and actual task durations.</p>
     {!rows.length && <p>Complete a task to record its actual duration and compare it with the model’s estimate.</p>}
     {rows.map(row => {
       const delta = Number((row.actual_minutes - row.estimated_minutes).toFixed(2))
@@ -44,10 +45,10 @@ function Comparisons({ rows }) {
 
 function Performance({ rows, openEmployee }) {
   return <section className="card performance">
-    <h2>Per-employee performance</h2>
-    <p>Select an employee to view their tasks.</p>
+    <h2>Capacity protection &amp; load balance</h2>
+    <p>Check who is near capacity or has paused intake before assigning more work. Select a teammate to view their tasks.</p>
     {!rows.length ? <p>No employee records available.</p> :
-      <table aria-label="Per-employee performance">
+      <table aria-label="Capacity protection &amp; load balance">
         <thead><tr>{['Employee', 'Workload', 'Tasks', 'On-time rate', 'Est. vs actual'].map(label =>
           <th scope="col" key={label}>{label}</th>)}</tr></thead>
         <tbody>{rows.map(row => <tr key={row.employee_id} onClick={() => openEmployee(row.employee_id)}>
@@ -56,7 +57,7 @@ function Performance({ rows, openEmployee }) {
             <p>@{row.username}</p>
             <div className="flex flex-wrap gap-1">
               <span className="pill capitalize">{row.skill_tier}</span>
-              {!row.is_available && <span className="pill muted">Unavailable</span>}
+              {!row.is_available && <span className="pill muted">Intake paused</span>}
             </div>
           </td>
           <td data-label="Workload">
@@ -94,20 +95,21 @@ export default function Analytics({ report, error, openTeam, openEmployee, match
   return <div className="analytics">
     {error && <p role="alert">Showing cached analytics. {error}</p>}
     <section className="card">
-      <h2>On-time delivery</h2>
-      <code className="reading">{format(delivery.on_time_rate_pct, '%')}</code>
+      <h2>Team health &amp; flow</h2>
+      <p>Track capacity balance, blockers, delivery flow and the accuracy of ML estimates.</p>
+      <div><code className="reading">{format(delivery.on_time_rate_pct, '%')}</code> on-time delivery rate</div>
       <Bar value={delivery.on_time_completed} max={measured} variant={measured ? 'delivery' : ''}/>
       {measured ? <div className="flex flex-wrap justify-between gap-2">
         <span><code>{delivery.on_time_completed}</code> on time</span>
         <span><code>{delivery.late_completed}</code> late</span>
       </div> : <p>No completed tasks with recorded delivery times yet.</p>}
       <dl>
-        <Metric label="Active and overdue" value={counts.overdue_active}/>
+        <Metric label="Overdue active tasks" value={counts.overdue_active}/>
         <Metric label="Completed / total" value={counts.completed + ' / ' + counts.total}/>
       </dl>
     </section>
     <section className="card">
-      <h2>Model &amp; queue summary</h2>
+      <h2>ML confidence &amp; estimate accuracy</h2>
       <dl>
         <Metric label="Average classification confidence" value={format(delivery.avg_confidence_pct, '%')}/>
         <Metric label="Average estimate" value={format(duration.avg_estimated_minutes, ' min')}/>
@@ -118,7 +120,8 @@ export default function Analytics({ report, error, openTeam, openEmployee, match
     </section>
     <Comparisons rows={duration.predicted_vs_actual}/>
     <section className="card">
-      <h2>Tier distribution</h2>
+      <h2>Flow &amp; delivery health</h2>
+      <p>Task distribution by predicted tier and workflow status.</p>
       {!tiers.length && <p>No tasks to group by tier yet.</p>}
       {tiers.map(({ tier, count }) => <div className="tierShare" key={tier}>
         <span>{tier}</span><Bar value={count} max={counts.total}/>
@@ -126,8 +129,8 @@ export default function Analytics({ report, error, openTeam, openEmployee, match
       </div>)}
       <dl>
         <Metric label="Backlog" value={counts.backlog}/>
-        <Metric label="In review" value={counts.in_review}/>
-        <Metric label="Blocked active" value={counts.blocked_active}/>
+        <Metric label="Review queue" value={counts.in_review}/>
+        <Metric label="Blocked active tasks" value={counts.blocked_active}/>
         <Metric label="Assigned" value={counts.assigned}/>
         <Metric label="In progress" value={counts.in_progress}/>
         <Metric label="Completed" value={counts.completed}/>
@@ -135,12 +138,12 @@ export default function Analytics({ report, error, openTeam, openEmployee, match
       </dl>
     </section>
     <section className="card">
-      <h2>Workload balance</h2>
+      <h2>Team capacity</h2>
       <div><code className="reading">{format(team.avg_utilization_pct, '%')}</code> average utilization</div>
       <Bar value={team.avg_utilization_pct}/>
       <dl>
         <Metric label="Available" value={team.available_employees}/>
-        <Metric label="Unavailable" value={team.unavailable_employees}/>
+        <Metric label="Intake paused" value={team.unavailable_employees}/>
         <Metric label="Near capacity" value={team.near_capacity_employees}/>
       </dl>
       <button className="quiet justify-self-start" onClick={openTeam}>Team capacity<ArrowRight/></button>
