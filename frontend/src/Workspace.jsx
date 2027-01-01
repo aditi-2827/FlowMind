@@ -344,7 +344,13 @@ export default function Workspace({ profile, setProfile, Navbar }) {
       setBusy('')
     }
   }
-  const ticket = { admin, spaces, inspect, busy, update, selected }
+  function canExecute(task) {
+    // Task responses may expose the owner only through the nested employee.
+    const ownerId = task.assigned_employee_id === undefined
+      ? task.assigned_employee?.id : task.assigned_employee_id
+    return !admin && profile?.id != null && ownerId === profile.id
+  }
+  const ticket = { admin, canExecute, spaces, inspect, busy, update, selected }
   const workload = <MyWorkload profile={profile} tasks={tasks}/>
   const stage = busy === 'create' ? 'pending' : busy === 'saved' ? 'success' : 'idle'
 
@@ -439,7 +445,7 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   </aside>
   const modal = drawer || (compact && task)
   const inspector = task && <Inspector key={task.id} thread={threads[task.id]} webhook={webhooks[task.id]}
-    {...{ task, spaces, sprints, employees, admin, busy, close, mutate }}/>
+    {...{ task, spaces, sprints, employees, admin, canExecute, busy, close, mutate }}/>
   const report = filteredReport?.spaceId === scope && filteredReport.sprintId === reportSprint
     ? filteredReport.report : reportSprint ? null : data?.reports?.[scope]
   return <>

@@ -124,7 +124,7 @@ function ActionForm({ kind, task, employees, submit, busy }) {
   </form>
 }
 
-function Workflow({ task, admin, employees, busy, save }) {
+function Workflow({ task, admin, canExecute, employees, busy, save }) {
   const [form, setForm] = useState(null)
   const done = task.status === 'completed'
   const review = task.status === 'in_review'
@@ -151,9 +151,9 @@ function Workflow({ task, admin, employees, busy, save }) {
       <Deadline task={task}/>
     </section> : <>
       <div className="facts">
-        {task.status === 'assigned' && <button className="quiet" disabled={!!busy}
+        {canExecute(task) && task.status === 'assigned' && <button className="quiet" disabled={!!busy}
           onClick={() => apply('start', () => change('in_progress'))}>Start work</button>}
-        {task.status === 'in_progress' && <button className="quiet" disabled={!!busy}
+        {canExecute(task) && task.status === 'in_progress' && <button className="quiet" disabled={!!busy}
           onClick={() => apply('submit', () => change('in_review'))}>Submit for review</button>}
         {review && (admin ? <>
           <button className="primary" disabled={!!busy} onClick={() => apply('approve', () => change('completed'))}>
