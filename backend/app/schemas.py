@@ -10,9 +10,9 @@ Probability = Annotated[float, Field(ge=0.0, le=1.0)]
 
 
 class TaskClassifyRequest(BaseModel):
-    title: TaskText
-    description: TaskText
-    category: TaskText
+    title: TaskText = Field(max_length=200)
+    description: TaskText = Field(max_length=4000)
+    category: TaskText = Field(max_length=64)
 
 
 class TaskClassifyResponse(BaseModel):
@@ -22,8 +22,8 @@ class TaskClassifyResponse(BaseModel):
 
 
 class TaskDurationRequest(BaseModel):
-    title: TaskText
-    description: TaskText
+    title: TaskText = Field(max_length=200)
+    description: TaskText = Field(max_length=4000)
 
 
 class TaskDurationResponse(BaseModel):
@@ -39,9 +39,9 @@ WorkType = Literal["task", "bug", "feature", "incident"]
 class TaskCreateAssignRequest(BaseModel):
     model_config = ConfigDict(str_strip_whitespace=True)
 
-    title: str = Field(min_length=3)
-    description: str = Field(min_length=5)
-    category: str = ""
+    title: str = Field(min_length=3, max_length=200)
+    description: str = Field(min_length=5, max_length=4000)
+    category: str = Field("", max_length=64)
     work_type: WorkType = "task"
     space_id: int | None = None
     sprint_id: int | None = None
@@ -54,7 +54,7 @@ class AssignedEmployeeSummary(BaseModel):
     username: str
     full_name: str
     skill_tier: str
-    current_workload_minutes: int
+    current_workload_minutes: float
     daily_capacity_minutes: int
 
 
@@ -99,7 +99,7 @@ class UserProfile(EmployeeOut):
 
 class TaskStatusUpdate(BaseModel):
     status: str = Field(description="assigned, in_progress, in_review or completed")
-    note: TaskText | None = None
+    note: TaskText | None = Field(None, max_length=1000)
 
 
 class TaskCounts(BaseModel):
@@ -156,7 +156,7 @@ class EmployeeAnalytics(BaseModel):
     full_name: str
     skill_tier: str
     is_available: bool
-    current_workload_minutes: int
+    current_workload_minutes: float
     daily_capacity_minutes: int
     utilization_pct: float
     assigned_count: int
@@ -184,7 +184,7 @@ class BacklogOut(TaskOut):
 
 class BlockerUpdate(BaseModel):
     is_blocked: bool
-    blocker_reason: str | None = None
+    blocker_reason: str | None = Field(None, max_length=500)
 
 
 class SprintMove(BaseModel):
@@ -193,7 +193,7 @@ class SprintMove(BaseModel):
 
 class Reassignment(BaseModel):
     employee_id: int
-    reason: TaskText
+    reason: TaskText = Field(max_length=500)
 
 
 class Availability(BaseModel):
@@ -201,10 +201,11 @@ class Availability(BaseModel):
 
 
 class CommentCreate(BaseModel):
-    body: TaskText
+    body: TaskText = Field(max_length=2000)
 
 
-class CommentOut(CommentCreate):
+class CommentOut(BaseModel):
+    body: str
     id: int
     task_id: int
     author_id: int
@@ -234,12 +235,17 @@ class SpaceOut(BaseModel):
     blocked_count: int
 
 
-class SprintCreate(BaseModel):
-    name: TaskText
+class SprintFields(BaseModel):
+    name: str
     goal: str | None = None
     space_id: int | None = None
     start_date: datetime | None = None
     end_date: datetime | None = None
+
+
+class SprintCreate(SprintFields):
+    name: TaskText = Field(max_length=120)
+    goal: Annotated[str, StringConstraints(strip_whitespace=True, max_length=1000)] | None = None
 
 
 class SprintCounts(BaseModel):
@@ -253,7 +259,7 @@ class SprintCounts(BaseModel):
     blocked: int
 
 
-class SprintOut(SprintCreate):
+class SprintOut(SprintFields):
     id: int
     status: Literal["planned", "active", "completed"]
     created_at: AwareDatetime

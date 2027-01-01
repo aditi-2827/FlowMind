@@ -95,7 +95,7 @@ def test_sprint_priority_capacity_and_rollover(workflow):
     assert len(client.get(f"/tasks?sprint_id={sid}", headers=worker_headers()).json()) == 2
     end = client.post(url + "/complete").json()
     assert end["completed_count"] == 1 and end["rolled_over_count"] == 3
-    assert workload(client) == [0, 69]
+    assert workload(client) == [0, 69.3]
     backlog = client.get("/tasks?backlog_only=true").json()
     assert len(backlog) == 3
     assert all(t["sprint_id"] is None and not t["is_blocked"] and not t["assigned_employee"] for t in backlog)
@@ -130,7 +130,7 @@ def test_review_gate_and_change_request(workflow):
     done = client.patch(path, json={"status": "completed"}).json()
     assert done["actual_minutes"] >= 0.01 and done["completed_at"] and not done["is_blocked"]
     assert client.patch(path, json={"status": "completed"}).json() == done
-    assert workload(client) == [0, 69]
+    assert workload(client) == [0, 69.3]
 
 
 def test_blockers_comments_activity_and_inbox(workflow):
@@ -174,9 +174,9 @@ def test_reassign_availability_and_release(workflow):
     assert client.patch("/employees/10/availability", json={"is_available": True}).status_code == 400
     assert client.patch("/employees/1/availability", json={"is_available": True}).json()["is_available"]
     assert client.patch(path, json=payload).json()["assigned_employee"]["id"] == 1
-    assert workload(client) == [31, 69]
+    assert workload(client) == [30.7, 69.3]
     assert client.patch("/tasks/1/sprint", json={"sprint_id": None}).json()["status"] == "backlog"
-    assert workload(client) == [0, 69]
+    assert workload(client) == [0, 69.3]
     assert client.patch(path, json=payload).json()["status"] == "assigned"
     assert client.patch("/tasks/1/status", json={"status": "completed"}).status_code == 200
     assert client.patch(path, json=payload).status_code == 400
@@ -195,3 +195,45 @@ def test_reassign_availability_and_release(workflow):
 ])
 def test_admin_only_actions(workflow, method, path, body):
     assert workflow[0].request(method, path, json=body, headers=worker_headers()).status_code == 403
+
+
+def test_reassignment_capacity_is_atomic(workflow):
+    from backend.app.models import Employee
+
+    client, sessions, _ = workflow
+    with sessions.begin() as db:
+        target = db.get(Employee, 1)
+        target.is_available = True
+        target.current_workload_minutes = 450
+    path = "/tasks/1/reassign"
+    before = client.get("/tasks").json()
+    result = client.patch(path, json={"employee_id": 1, "reason": "Transfer"})
+    assert result.status_code == 400
+    assert "30.00m free, 30.70m needed" in result.json()["detail"]
+    assert client.patch(path, json={"employee_id": 2, "reason": "Same"}).status_code == 200
+    assert workload(client) == [450, 100]
+    assert client.get("/tasks").json() == before
+
+
+def test_fractional_reservations(workflow, monkeypatch):
+    from backend.app.models import Employee
+    from backend.app.routers import tasks
+
+    client, sessions, _ = workflow
+    with sessions.begin() as db:
+        db.get(Employee, 2).current_workload_minutes = 0
+    monkeypatch.setattr(tasks, "estimate_task_duration", lambda *args: SimpleNamespace(
+        estimated_minutes=133.45, suggested_deadline_utc=datetime.now(timezone.utc)))
+    tickets = [intake(client, path="create-and-assign") for _ in range(3)]
+    assert workload(client) == [0, 400.35]
+    for ticket in tickets:
+        assert client.patch(f"/tasks/{ticket['id']}/status", json={"status": "completed"}).status_code == 200
+    assert workload(client) == [0, 0]
+
+
+def test_text_bounds(workflow):
+    client, _, _ = workflow
+    assert client.post("/tasks/backlog", json={"title": "x"*201, "description": "valid"}).status_code == 422
+    assert client.post("/tasks/1/comments", json={"body": "x"*2001}).status_code == 422
+    assert client.post("/sprints", json={"name": "QA", "goal": "   "}).json()["goal"] == ""
+    assert intake(client, category="   ")["category"] == ""

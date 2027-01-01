@@ -1,5 +1,6 @@
 """Rank employees without database access or workload changes."""
 
+from ..precision import round_half_up
 from math import isfinite
 from typing import TYPE_CHECKING, Iterable, Optional
 
@@ -41,11 +42,12 @@ def select_best_employee(
     if not qualified:
         return None, f"Escalated: no available employee meets the {tier} skill requirement."
 
+    needed = round_half_up(estimated_minutes)
     candidates = []
     for employee in qualified:
-        load = employee.current_workload_minutes
+        load = round_half_up(employee.current_workload_minutes)
         capacity = employee.daily_capacity_minutes
-        if capacity <= 0 or load + estimated_minutes > capacity:
+        if capacity <= 0 or load + needed > capacity:
             continue
 
         skill = employee.skill_tier.strip().casefold()

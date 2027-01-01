@@ -1,7 +1,8 @@
 import json
 from datetime import datetime, timezone
 
-from fastapi import APIRouter, Depends, HTTPException, status
+from ..precision import round_half_up
+from fastapi import Query, APIRouter, Depends, HTTPException, status
 from sqlalchemy.orm import Session, joinedload
 
 from ..auth import get_current_employee, require_admin
@@ -74,7 +75,7 @@ def as_utc(value: datetime) -> datetime:
 
 
 def _task_out(task: Task) -> TaskOut:
-    """Restore UTC offsets omitted by the timezone-naive database columns."""
+    """Normalize UTC offsets, including naive SQLite test values."""
     result = TaskOut.model_validate(task)
     result.suggested_deadline_utc = as_utc(result.suggested_deadline_utc)
     result.created_at = as_utc(result.created_at)
@@ -105,7 +106,7 @@ def locked_staff(db):
 
 
 def release(task, employee):
-    employee.current_workload_minutes = max(0, employee.current_workload_minutes - round(task.estimated_minutes))
+    employee.current_workload_minutes = max(round_half_up(0), employee.current_workload_minutes - round_half_up(task.estimated_minutes))
 
 
 def route_task(db, actor, task, staff):
@@ -114,7 +115,7 @@ def route_task(db, actor, task, staff):
     task.status = "assigned" if winner else "unassigned"
     task.assignment_reason = reason
     if winner:
-        winner.current_workload_minutes += round(task.estimated_minutes)
+        winner.current_workload_minutes += round_half_up(task.estimated_minutes)
     audit(db, actor, "TASK_ASSIGNED" if winner else "TASK_ESCALATED",
           task_id=task.id, title=task.title, predicted_tier=task.predicted_tier,
           estimated_minutes=task.estimated_minutes, assigned_employee_id=winner.id if winner else None,
@@ -169,7 +170,7 @@ def intake(db, payload, fast_track):
         title=payload.title, description=payload.description, category=payload.category,
         work_type=payload.work_type, space_id=space_id, sprint_id=sprint.id if sprint else None,
         predicted_tier=classification.predicted_tier, classification_confidence=classification.confidence,
-        estimated_minutes=estimate.estimated_minutes, suggested_deadline_utc=as_utc(deadline).replace(tzinfo=None),
+        estimated_minutes=estimate.estimated_minutes, suggested_deadline_utc=as_utc(deadline),
         created_at=utc_now(), status="backlog", assignment_reason="Awaiting assignment",
     )
     db.add(task)
@@ -205,7 +206,7 @@ def create_and_assign(
 
 @router.get("", response_model=list[TaskOut])
 def list_tasks(
-    space_id: int | None = None, sprint_id: int | None = None, backlog_only: bool = False,
+    space_id: int | None = Query(None, ge=1), sprint_id: int | None = Query(None, ge=1), backlog_only: bool = False,
     current_employee: Employee = Depends(get_current_employee),
     db: Session = Depends(get_db),
 ) -> list[TaskOut]:
@@ -256,9 +257,9 @@ def update_task_status(
 
     now = datetime.now(timezone.utc)
     if requested == "in_progress" and task.started_at is None:
-        task.started_at = now.replace(tzinfo=None)
+        task.started_at = now
     if requested == "completed":
-        task.completed_at = now.replace(tzinfo=None)
+        task.completed_at = now
         base_time = as_utc(task.started_at or task.created_at)
         task.actual_minutes = round(max((now - base_time).total_seconds() / 60.0, 0.01), 2)
         # Refresh the workload even when JWT authentication already loaded this employee.

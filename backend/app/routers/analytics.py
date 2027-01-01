@@ -1,8 +1,9 @@
 from collections import Counter, defaultdict
 from datetime import datetime, timezone
-from statistics import fmean
+from decimal import Decimal
 
-from fastapi import APIRouter, Depends
+from ..precision import round_half_up
+from fastapi import Query, APIRouter, Depends
 from sqlalchemy.orm import Session
 
 from ..auth import require_admin
@@ -16,7 +17,7 @@ router = APIRouter(tags=["Analytics"])
 
 
 def _average(values):
-    return round(fmean(values), 2) if values else None
+    return round_half_up(sum(Decimal(str(v)) for v in values) / len(values), 2) if values else None
 
 
 def _employee_metrics(employee, tasks, now):
@@ -30,11 +31,11 @@ def _employee_metrics(employee, tasks, now):
         employee_id=employee.id, username=employee.username, full_name=employee.full_name,
         skill_tier=employee.skill_tier, is_available=employee.is_available,
         current_workload_minutes=used, daily_capacity_minutes=capacity,
-        utilization_pct=round(100 * used / capacity, 2) if capacity > 0 else 0,
+        utilization_pct=round_half_up(Decimal(100) * used / capacity, 2) if capacity > 0 else 0,
         assigned_count=len(active), completed_count=len(completed),
         overdue_active_count=sum(as_utc(t.suggested_deadline_utc) < now for t in active),
         on_time_completed=timely, late_completed=len(timed) - timely,
-        on_time_rate_pct=round(100 * timely / len(timed), 2) if timed else None,
+        on_time_rate_pct=round_half_up(Decimal(100) * timely / len(timed), 2) if timed else None,
         avg_estimated_minutes=_average([t.estimated_minutes for t in tasks]),
         avg_actual_minutes=_average([t.actual_minutes for t in completed if t.actual_minutes is not None]),
     )
@@ -42,7 +43,7 @@ def _employee_metrics(employee, tasks, now):
 
 @router.get("/analytics", response_model=AnalyticsResponse)
 def analytics(
-    space_id: int | None = None, sprint_id: int | None = None,
+    space_id: int | None = Query(None, ge=1), sprint_id: int | None = Query(None, ge=1),
     current_employee: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
 ):
@@ -104,13 +105,13 @@ def analytics(
         },
         "delivery_metrics": {
             "on_time_completed": on_time, "late_completed": late,
-            "on_time_rate_pct": round(100 * on_time / (on_time + late), 2) if on_time + late else None,
-            "avg_confidence_pct": _average([100 * t.classification_confidence for t in tasks]),
+            "on_time_rate_pct": round_half_up(Decimal(100) * on_time / (on_time + late), 2) if on_time + late else None,
+            "avg_confidence_pct": _average([100 * Decimal(str(t.classification_confidence)) for t in tasks]),
         },
         "duration_accuracy": {
             "avg_estimated_minutes": _average([t.estimated_minutes for t in tasks]),
             "avg_actual_minutes": _average([t.actual_minutes for t in comparisons]),
-            "mae_minutes": _average([abs(t.estimated_minutes - t.actual_minutes) for t in comparisons]),
+            "mae_minutes": _average([abs(Decimal(str(t.estimated_minutes)) - Decimal(str(t.actual_minutes))) for t in comparisons]),
             "predicted_vs_actual": comparisons,
         },
         "tier_distribution": [{"tier": tier, "count": tiers[tier]} for tier in sorted(tiers)],

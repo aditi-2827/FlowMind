@@ -57,12 +57,12 @@ def portal(monkeypatch):
 def test_completion_releases_once_and_audits_real_changes(portal):
     client, _, _ = portal
     for state, workload in [("assigned", 100), ("in_progress", 100),
-                            ("completed", 69), ("completed", 69)]:
+                            ("completed", 69.3), ("completed", 69.3)]:
         response = client.patch("/tasks/1/status", json={"status": state})
         assert response.status_code == 200
         assert response.json()["status"] == state
         assert response.json()["assigned_employee"]["current_workload_minutes"] == workload
-    assert client.get("/employees").json()[1]["current_workload_minutes"] == 69
+    assert client.get("/employees").json()[1]["current_workload_minutes"] == 69.3
     logs = client.get("/audit-logs").json()
     assert len(logs) == 2
     assert all(log["actor"] == "admin" and log["event_type"] == "TASK_STATUS_CHANGED"
@@ -320,3 +320,20 @@ def test_signup_cannot_grant_admin(portal):
     assert login["username"] == "newuser" and login["full_name"] == "New User"
     headers = {"Authorization": "Bearer " + login["access_token"]}
     assert client.get("/analytics", headers=headers).status_code == 403
+
+
+def test_half_up_utilization(portal):
+    from backend.app.models import Employee
+
+    client, sessions, _ = portal
+    with sessions.begin() as db:
+        db.get(Employee, 2).current_workload_minutes = 399
+    assert client.get("/analytics").json()["per_employee"][0]["utilization_pct"] == 83.13
+
+
+@pytest.mark.parametrize("path", [
+    "/audit-logs?limit=201", "/tasks?sprint_id=-1", "/analytics?sprint_id=-1",
+    "/tasks?space_id=0", "/analytics?space_id=0",
+])
+def test_query_bounds(portal, path):
+    assert portal[0].get(path).status_code == 422

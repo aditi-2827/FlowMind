@@ -94,6 +94,6 @@ def list_employees(
 def list_audit_logs(
     current_emp: Employee = Depends(require_admin),
     db: Session = Depends(get_db),
-    limit: int = Query(50, ge=1),
+    limit: int = Query(50, ge=1, le=200),
 ):
     return db.query(AuditLog).order_by(AuditLog.timestamp.desc(), AuditLog.id.desc()).limit(limit).all()

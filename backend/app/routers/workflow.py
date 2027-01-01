@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session, joinedload
 from .. import schemas as schema
 from ..auth import get_current_employee, require_admin
 from ..database import get_db
+from ..precision import round_half_up
 from ..models import AuditLog, Employee, Space, Sprint, Task, TaskComment, utc_now
 from ..services.n8n_service import trigger_task_webhook
 from .tasks import (
@@ -93,7 +94,7 @@ def create_sprint(payload: schema.SprintCreate, actor: Admin, db: DB):
     values = payload.model_dump()
     for field in ("start_date", "end_date"):
         if values[field]:
-            values[field] = as_utc(values[field]).replace(tzinfo=None)
+            values[field] = as_utc(values[field])
     if values["start_date"] and values["end_date"] and values["end_date"] <= values["start_date"]:
         raise HTTPException(400, "End date must follow start date")
     sprint = Sprint(**values)
@@ -147,7 +148,7 @@ def start_sprint(sprint_id: int, actor: Admin, db: DB):
     if sprint.status != "planned" or any(s.status == "active" for s in rows):
         raise HTTPException(400, "Only a planned sprint can start when no sprint is active")
     sprint.start_date = sprint.start_date or utc_now()
-    if sprint.end_date and sprint.end_date <= sprint.start_date:
+    if sprint.end_date and as_utc(sprint.end_date) <= as_utc(sprint.start_date):
         raise HTTPException(400, "End date must follow start date")
     sprint.status = "active"
     tasks = db.query(Task).filter(Task.sprint_id == sprint_id).order_by(Task.id).with_for_update().all()
@@ -211,13 +212,19 @@ def reassign(task_id: int, payload: schema.Reassignment, actor: Admin, db: DB):
         raise HTTPException(400, "Completed tasks cannot be reassigned")
     staff = {e.id: e for e in locked_staff(db)}
     target = staff.get(payload.employee_id)
+    previous = task.assigned_employee_id
+    if target and previous == target.id:
+        return finish_task(db, task)
     if not target or not target.is_available:
         raise HTTPException(400, "Select an available non-admin employee")
-    previous = task.assigned_employee_id
-    if previous != target.id:
-        if previous is not None:
-            release(task, staff[previous])
-        target.current_workload_minutes += round(task.estimated_minutes)
+    needed = round_half_up(task.estimated_minutes)
+    remaining = target.daily_capacity_minutes - target.current_workload_minutes
+    if needed > remaining:
+        raise HTTPException(400, "Cannot reassign: target employee does not have enough "
+                            f"remaining capacity ({remaining}m free, {needed}m needed).")
+    if previous is not None:
+        release(task, staff[previous])
+    target.current_workload_minutes += needed
     task.assigned_employee = target
     if task.status in ("backlog", "unassigned"):
         task.status = "assigned"

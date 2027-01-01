@@ -44,8 +44,10 @@ def main():
               ADD COLUMN IF NOT EXISTS is_blocked BOOLEAN NOT NULL DEFAULT FALSE,
               ADD COLUMN IF NOT EXISTS blocker_reason TEXT
         """))
-        conn.execute(text("LOCK TABLE sprints IN SHARE ROW EXCLUSIVE MODE"))
+        conn.execute(text("LOCK TABLE sprints, spaces IN SHARE ROW EXCLUSIVE MODE"))
         for key, name, categories in SPACES:
+            if conn.scalar(select(Space.id).where(Space.key == key)) is not None:
+                continue
             conn.execute(insert(Space).values(key=key, name=name, description=name,
                          default_categories=categories).on_conflict_do_nothing(index_elements=["key"]))
         eng = conn.scalar(select(Space.id).where(Space.key == "ENG"))
