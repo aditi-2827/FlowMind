@@ -90,7 +90,8 @@ function activeWork(task) {
   return ['assigned', 'in_progress', 'in_review'].includes(task.status)
 }
 
-function MyWorkload({ profile, tasks }) {
+function MyWorkload({ profile, tasks, availabilityPending, availabilityError, onToggle }) {
+  const available = profile.is_available
   const used = profile.current_workload_minutes
   const capacity = profile.daily_capacity_minutes
   const percent = capacity > 0 ? used * 100 / capacity : 0
@@ -98,6 +99,20 @@ function MyWorkload({ profile, tasks }) {
   const completed = tasks.filter(t => t.status === 'completed').length
   return <aside className="card personal grid gap-4">
     <h2>My workload</h2>
+    <div className="grid gap-2">
+      <div className="facts">
+        <span className="flex items-center gap-2">
+          <span aria-hidden="true" className={available ? 'dot live' : 'dot'}/>
+          {available ? 'Available for new tasks' : 'Intake paused'}
+        </span>
+        <button className="quiet" disabled={availabilityPending} aria-busy={availabilityPending}
+          onClick={() => onToggle(!available)}>
+          {available ? 'Pause intake' : 'Resume intake'}
+        </button>
+      </div>
+      {!available && <p>New auto-assignments skip you; current tasks and reviews stay unchanged.</p>}
+      {availabilityError && <p role="alert">{availabilityError}</p>}
+    </div>
     <div className="flex items-center flex-wrap gap-2">
       <span className="pill capitalize">{profile.skill_tier}</span>
       {profile.specializations.split(',').map(s => s.trim()).filter(Boolean).map(tag =>
@@ -137,6 +152,9 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   const [error, setError] = useState('')
   const [notice, setNotice] = useState('')
   const [busy, setBusy] = useState('')
+  const [availabilityPending, setAvailabilityPending] = useState(false)
+  const [availabilityError, setAvailabilityError] = useState('')
+  const profileRevision = useRef(0)
   const [refreshing, setRefreshing] = useState(false)
   const [connected, setConnected] = useState(true)
   const [threadRevision, setThreadRevision] = useState(0)
@@ -149,6 +167,22 @@ export default function Workspace({ profile, setProfile, Navbar }) {
   const requestId = useRef(0)
   const reportSelection = useRef(null)
   const loading = useRef(false)
+  async function handleToggleMyAvailability(nextValue) {
+    if (admin || availabilityPending) return
+    setAvailabilityPending(true)
+    setAvailabilityError('')
+    try {
+      const updated = await api.updateMyAvailability(nextValue)
+      if (version.current === -1) return
+      profileRevision.current++
+      setProfile(updated)
+    } catch (err) {
+      setAvailabilityError('Could not update availability. ' + err.message)
+    } finally {
+      setAvailabilityPending(false)
+    }
+  }
+
   const refresh = useCallback(async ({ first = false, silent = false } = {}) => {
     if (silent && loading.current) return
     loading.current = true
@@ -159,9 +193,11 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     }
     try {
       if (!first) {
+        const revision = profileRevision.current
         const current = await api.getMe()
         if (id !== version.current) return
-        setProfile(current)
+        // A profile read started before a successful toggle may still have the old value.
+        if (revision === profileRevision.current) setProfile(current)
         if (current.id !== profile.id || current.role !== profile.role) return
       }
       const reportErrors = {}
@@ -377,7 +413,8 @@ export default function Workspace({ profile, setProfile, Navbar }) {
     return { isAssignee, isReviewer, reviewLabel }
   }
   const ticket = { admin, taskAccess, spaces, inspect, busy, update, selected }
-  const workload = <MyWorkload profile={profile} tasks={owned}/>
+  const workload = !admin && <MyWorkload profile={profile} tasks={owned}
+    {...{ availabilityPending, availabilityError }} onToggle={handleToggleMyAvailability}/>
   const stage = busy === 'create' ? 'pending' : busy === 'saved' ? 'success' : 'idle'
 
   function navigate(next) {

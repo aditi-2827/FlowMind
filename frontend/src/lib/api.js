@@ -78,6 +78,7 @@ export const api = {
   getTaskActivity: id => request('/tasks/' + id + '/activity'),
   getNotifications: () => request('/notifications'),
   getMe: () => request('/auth/me'),
+  updateMyAvailability: isAvailable => patch('/auth/me/availability', { is_available: Boolean(isAvailable) }),
   getAnalytics: params => filtered('/analytics', params),
   employees: () => request('/employees'),
   logs: () => request('/audit-logs?limit=50'),
