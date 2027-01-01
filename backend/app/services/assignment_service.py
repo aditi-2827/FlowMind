@@ -1,4 +1,4 @@
-"""Rank employees without database access or workload changes."""
+"""Rank task owners and peer reviewers without changing workloads."""
 
 from ..precision import round_half_up
 from math import isfinite
@@ -12,6 +12,48 @@ TASK_RANK = {"basic": 0, "moderate": 1, "critical": 2}
 SKILL_RANK = {"junior": 0, "intermediate": 1, "senior": 2}
 TIER_POINTS = (30, 15, 5)
 TIER_REASONS = ("exact tier fit", "one tier above", "two tiers above")
+
+
+def _tags(value):
+    return {tag.strip().casefold() for tag in (value or "").split(",") if tag.strip()}
+
+
+def review_domains(db, task):
+    from ..models import Space
+
+    space = db.get(Space, task.space_id) if task.space_id is not None else None
+    return _tags(task.category) | (_tags(space.default_categories) if space else set())
+
+
+def matches_domain(employee, domains):
+    return bool(_tags(employee.specializations) & domains)
+
+
+def select_peer_reviewer(db, task) -> Optional["Employee"]:
+    from sqlalchemy import func
+    from ..models import Employee, Task
+
+    # Lock in the same order as assignment, then count reviews after any competing commit.
+    peers = (db.query(Employee).filter(Employee.role != "admin", Employee.id != task.assigned_employee_id)
+             .order_by(Employee.id).populate_existing().with_for_update().all())
+    available = [peer for peer in peers if peer.is_available]
+    for peer in available:
+        if peer.id == task.reviewer_id:
+            return peer
+    if not peers:
+        return None
+
+    domains = review_domains(db, task)
+    counts = dict(db.query(Task.reviewer_id, func.count(Task.id))
+                  .filter(Task.status == "in_review", Task.reviewer_id.isnot(None))
+                  .group_by(Task.reviewer_id).all())
+    return min(available or peers, key=lambda peer: (
+        not matches_domain(peer, domains),
+        counts.get(peer.id, 0),
+        -SKILL_RANK.get(peer.skill_tier.strip().casefold(), -1),
+        peer.current_workload_minutes,
+        peer.id,
+    ))
 
 
 def select_best_employee(

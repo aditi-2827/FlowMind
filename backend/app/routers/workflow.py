@@ -15,7 +15,7 @@ from ..models import AuditLog, Employee, Space, Sprint, Task, TaskComment, utc_n
 from ..services.n8n_service import trigger_task_webhook
 from .tasks import (
     _task_out, as_utc, audit, check_space, locked_staff, release, route_task,
-    sprint_for_write, task_access,
+    sprint_for_write, task_access, visible_tasks,
 )
 
 router = APIRouter(tags=["Workflow"])
@@ -23,13 +23,6 @@ Admin = Annotated[Employee, Depends(require_admin)]
 User = Annotated[Employee, Depends(get_current_employee)]
 DB = Annotated[Session, Depends(get_db)]
 ACTIVE = {"assigned", "in_progress", "in_review"}
-
-
-def visible_tasks(db, actor):
-    query = db.query(Task)
-    if actor.role != "admin":
-        query = query.filter(Task.assigned_employee_id == actor.id)
-    return query
 
 
 def finish_task(db, task):
@@ -79,7 +72,10 @@ def sprint_out(sprint, tasks):
 @router.get("/sprints", response_model=list[schema.SprintOut])
 def sprints(actor: User, db: DB):
     groups = defaultdict(list)
-    for task in visible_tasks(db, actor).with_entities(
+    tasks = db.query(Task)
+    if actor.role != "admin":
+        tasks = tasks.filter(Task.assigned_employee_id == actor.id)
+    for task in tasks.with_entities(
         Task.sprint_id, Task.status, Task.is_blocked, Task.estimated_minutes
     ).filter(Task.sprint_id.isnot(None)):
         groups[task.sprint_id].append(task)
@@ -110,6 +106,7 @@ def send_to_backlog(task, staff):
     if task.assigned_employee_id is not None:
         release(task, staff[task.assigned_employee_id])
     task.assigned_employee = None
+    task.reviewer = None
     task.sprint_id = None
     task.status = "backlog"
     task.assignment_reason = "Awaiting assignment"
@@ -225,6 +222,7 @@ def reassign(task_id: int, payload: schema.Reassignment, actor: Admin, db: DB):
     if previous is not None:
         release(task, staff[previous])
     target.current_workload_minutes += needed
+    task.reviewer = None
     task.assigned_employee = target
     if task.status in ("backlog", "unassigned"):
         task.status = "assigned"
@@ -259,7 +257,7 @@ def comment_out(comment):
 
 @router.get("/tasks/{task_id}/comments", response_model=list[schema.CommentOut])
 def comments(task_id: int, actor: User, db: DB):
-    task_access(db, task_id, actor)
+    task_access(db, task_id, actor, collaboration=True)
     rows = (db.query(TaskComment).options(joinedload(TaskComment.author))
             .filter(TaskComment.task_id == task_id).order_by(TaskComment.created_at, TaskComment.id))
     return [comment_out(row) for row in rows]
@@ -267,7 +265,7 @@ def comments(task_id: int, actor: User, db: DB):
 
 @router.post("/tasks/{task_id}/comments", response_model=schema.CommentOut, status_code=201)
 def add_comment(task_id: int, payload: schema.CommentCreate, actor: User, db: DB):
-    task_access(db, task_id, actor, lock=True)
+    task_access(db, task_id, actor, lock=True, collaboration=True)
     comment = TaskComment(task_id=task_id, author=actor, body=payload.body)
     db.add(comment)
     db.flush()
@@ -278,7 +276,8 @@ def add_comment(task_id: int, payload: schema.CommentCreate, actor: User, db: DB
 
 
 def task_events(db, kinds=None):
-    query = db.query(AuditLog).filter(AuditLog.event_type.startswith("TASK_"))
+    query = db.query(AuditLog).filter(
+        AuditLog.event_type.startswith("TASK_") | (AuditLog.event_type == "REVIEWER_ASSIGNED"))
     if kinds:
         query = query.filter(AuditLog.event_type.in_(kinds))
     for row in query.order_by(AuditLog.timestamp, AuditLog.id):
@@ -292,7 +291,7 @@ def task_events(db, kinds=None):
 
 @router.get("/tasks/{task_id}/activity", response_model=list[schema.ActivityOut])
 def activity(task_id: int, actor: User, db: DB):
-    task_access(db, task_id, actor)
+    task_access(db, task_id, actor, collaboration=True)
     return [schema.ActivityOut(id=row.id, event_type=row.event_type, actor=row.actor,
                                details=row.details, timestamp=as_utc(row.timestamp))
             for row, details in task_events(db) if details["task_id"] == task_id]
@@ -305,10 +304,15 @@ def notifications(actor: User, db: DB):
     admin = actor.role == "admin"
     tasks = visible_tasks(db, actor).filter(Task.status != "completed")
     if not admin:
-        tasks = tasks.filter(Task.status.in_(("assigned", "in_progress")))
+        tasks = tasks.options(joinedload(Task.assigned_employee)).filter(
+            ((Task.assigned_employee_id == actor.id) & Task.status.in_(("assigned", "in_progress"))) |
+            ((Task.reviewer_id == actor.id) & (Task.status == "in_review")))
     assigned_at = {}
+    requested_at = {}
     if not admin:
-        for row, details in task_events(db, ("TASK_ASSIGNED", "TASK_REASSIGNED")):
+        for row, details in task_events(db, ("TASK_ASSIGNED", "TASK_REASSIGNED", "REVIEWER_ASSIGNED")):
+            if details.get("reviewer_id") == actor.id:
+                requested_at[details["task_id"]] = as_utc(row.timestamp)
             if details.get("assigned_employee_id") == actor.id:
                 assigned_at[details["task_id"]] = as_utc(row.timestamp)
     items = []
@@ -320,6 +324,11 @@ def notifications(actor: User, db: DB):
             items.append(schema.Notification(id=f"{kind}-{task.id}", task_id=task.id,
                          title=task.title, kind=kind, severity=severity, message=message, created_at=when))
 
+        if not admin and task.reviewer_id == actor.id:
+            owner = task.assigned_employee.full_name if task.assigned_employee else "Unassigned"
+            add("peer_review_requested", "info", f"FM-{task.id}: {owner} requested your review",
+                requested_at.get(task.id, created))
+            continue
         if task.is_blocked:
             add("blocked", "high", task.blocker_reason or "Blocked", created)
         if admin and task.status == "in_review":

@@ -1,4 +1,5 @@
 """Workflow integration tests. The portal fixture supplies a private SQLite database."""
+import json
 from datetime import datetime, timedelta, timezone
 from types import SimpleNamespace
 from unittest.mock import Mock
@@ -47,6 +48,120 @@ def intake(client, tier="Basic", path="backlog", **extra):
 
 def workload(client):
     return [e["current_workload_minutes"] for e in client.get("/employees").json()]
+
+
+@pytest.fixture
+def peers(workflow):
+    from backend.app.models import Employee
+
+    client, sessions, _ = workflow
+    with sessions.begin() as db:
+        peer = db.get(Employee, 1)
+        peer.is_available = True
+        peer.specializations = "QA, Backend"
+        db.add(Employee(id=3, username="third", full_name="Third User", hashed_password="unused",
+                        skill_tier="senior", specializations="frontend"))
+    return client, sessions
+
+
+def test_peer_domain_and_sticky_review(peers):
+    from backend.app.models import Employee
+
+    client, sessions = peers
+    submit_for_review(client, 1)
+    task = next(t for t in client.get("/tasks").json() if t["id"] == 1)
+    assert task["reviewer_id"] == task["reviewer"]["id"] == 1
+    assert task["assigned_employee"]["id"] == 2
+    with sessions.begin() as db:
+        assert db.get(Employee, 1).role == "employee"
+        db.get(Employee, 3).specializations = "api"
+    path = "/tasks/1/status"
+    assert client.patch(path, json={"status": "in_progress"}).status_code == 200
+    result = client.patch(path, headers=worker_headers(), json={"status": "in_review"})
+    assert result.json()["reviewer_id"] == 1
+    events = [json.loads(e["details"]) for e in client.get("/tasks/1/activity").json()
+              if e["event_type"] == "REVIEWER_ASSIGNED"]
+    assert [e["basis"] for e in events] == ["domain match", "sticky re-review"]
+    assert all(e["reviewer_name"] == "Other User" and e["reviewer_id"] == 1 for e in events)
+
+
+def test_review_load_precedes_seniority(peers):
+    from backend.app.models import Employee, Task
+
+    client, sessions = peers
+    with sessions.begin() as db:
+        db.get(Employee, 3).specializations = "api"
+        db.get(Task, 2).assigned_employee_id = 2
+    submit_for_review(client, 1)
+    submit_for_review(client, 2)
+    reviewers = {t["id"]: t["reviewer_id"] for t in client.get("/tasks").json()}
+    assert (reviewers[1], reviewers[2]) == (3, 1)
+
+
+def test_peer_availability_and_no_eligible_peer(peers):
+    from backend.app.models import Employee, Task
+    from backend.app.services.assignment_service import select_peer_reviewer
+
+    _, sessions = peers
+    with sessions.begin() as db:
+        task = db.get(Task, 1)
+        task.reviewer_id = 1
+        db.get(Employee, 1).is_available = False
+        db.flush()
+        assert select_peer_reviewer(db, task).id == 3
+        db.get(Employee, 3).is_available = False
+        db.flush()
+        assert select_peer_reviewer(db, task).id == 1
+        for peer_id in (1, 3):
+            db.get(Employee, peer_id).role = "admin"
+        db.flush()
+        assert select_peer_reviewer(db, task) is None
+
+
+@pytest.mark.parametrize("action", ["reassign", "backlog", "rollover"])
+def test_review_cleared_on_ownership_change(peers, action):
+    client, _ = peers
+    if action == "rollover":
+        sid = client.post("/sprints", json={"name": "Cycle"}).json()["id"]
+        assert client.patch("/tasks/1/sprint", json={"sprint_id": sid}).is_success
+        assert client.post(f"/sprints/{sid}/start").is_success
+    submit_for_review(client, 1)
+    assert next(t for t in client.get("/tasks").json() if t["id"] == 1)["reviewer_id"] == 1
+    if action == "reassign":
+        result = client.patch("/tasks/1/reassign", json={"employee_id": 1, "reason": "Handoff"})
+        assert result.status_code == 200 and result.json()["assigned_employee"]["id"] == 1
+    elif action == "backlog":
+        assert client.patch("/tasks/1/sprint", json={"sprint_id": None}).is_success
+    else:
+        assert client.post(f"/sprints/{sid}/complete").is_success
+    task = next(t for t in client.get("/tasks").json() if t["id"] == 1)
+    assert task["reviewer_id"] is task["reviewer"] is None
+
+
+def test_peer_collaboration_and_inbox_without_approval(peers):
+    client, _ = peers
+    submit_for_review(client, 1)
+    peer, third = worker_headers("other"), worker_headers("third")
+    for headers, allowed in [(peer, True), (third, False)]:
+        assert (1 in {t["id"] for t in client.get("/tasks", headers=headers).json()}) == allowed
+        assert client.get("/spaces", headers=headers).json()[0]["in_review_count"] == int(allowed)
+        items = [i for i in client.get("/notifications", headers=headers).json()["items"] if i["task_id"] == 1]
+        assert len(items) == int(allowed)
+        if allowed:
+            assert items[0]["kind"] == "peer_review_requested"
+            assert "FM-1" in items[0]["message"] and "Test Worker" in items[0]["message"]
+        post = client.post("/tasks/1/comments", headers=headers, json={"body": "Review feedback"})
+        assert post.status_code == (201 if allowed else 403)
+        for suffix in ("comments", "activity"):
+            response = client.get("/tasks/1/" + suffix, headers=headers)
+            assert response.status_code == (200 if allowed else 403)
+            if allowed:
+                assert response.json()
+    for state in ("completed", "in_progress"):
+        assert client.patch("/tasks/1/status", headers=peer, json={"status": state}).status_code == 403
+    assert client.patch("/tasks/1/blocker", headers=peer, json={"is_blocked": False}).status_code == 403
+    assert client.patch("/tasks/1/status", json={"status": "in_progress"}).is_success
+    assert not any(i["task_id"] == 1 for i in client.get("/notifications", headers=peer).json()["items"])
 
 
 def test_existing_and_new_tasks_have_null_reviewer(workflow):

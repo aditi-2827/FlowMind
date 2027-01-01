@@ -12,7 +12,7 @@ from ..schemas import (
     BacklogOut, TaskClassifyRequest, TaskClassifyResponse, TaskCreateAssignRequest,
     TaskCreateAssignResponse, TaskDurationRequest, TaskDurationResponse, TaskOut, TaskStatusUpdate,
 )
-from ..services.assignment_service import select_best_employee
+from ..services.assignment_service import matches_domain, review_domains, select_best_employee, select_peer_reviewer
 from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook
 from ..services.ml_service import (
     ClassifierUnavailable, DurationUnavailable, classify_task, estimate_task_duration,
@@ -98,8 +98,17 @@ def get_task(db, task_id, lock=False):
     return task
 
 
-def task_access(db, task_id, actor, lock=False):
+def visible_tasks(db, actor):
+    query = db.query(Task)
+    if actor.role != "admin":
+        query = query.filter((Task.assigned_employee_id == actor.id) | (Task.reviewer_id == actor.id))
+    return query
+
+
+def task_access(db, task_id, actor, lock=False, *, collaboration=False):
     task = get_task(db, task_id, lock)
+    if collaboration and task.reviewer_id == actor.id:
+        return task
     if actor.role != "admin" and task.assigned_employee_id != actor.id:
         raise HTTPException(403, "Task is not assigned to you")
     return task
@@ -216,9 +225,7 @@ def list_tasks(
     db: Session = Depends(get_db),
 ) -> list[TaskOut]:
     """List tasks visible to the signed-in account, newest first."""
-    query = db.query(Task).options(joinedload(Task.assigned_employee), joinedload(Task.reviewer))
-    if current_employee.role != "admin":
-        query = query.filter(Task.assigned_employee_id == current_employee.id)
+    query = visible_tasks(db, current_employee).options(joinedload(Task.assigned_employee), joinedload(Task.reviewer))
     if space_id is not None:
         query = query.filter(Task.space_id == space_id)
     if sprint_id is not None:
@@ -289,6 +296,19 @@ def update_task_status(
         release(task, employee)
         task.is_blocked = False
         task.blocker_reason = None
+
+    if previous == "in_progress" and requested == "in_review":
+        reviewer = select_peer_reviewer(db, task)
+        if reviewer:
+            if reviewer.id == task.reviewer_id and reviewer.is_available:
+                basis = "sticky re-review"
+            elif matches_domain(reviewer, review_domains(db, task)):
+                basis = "domain match"
+            else:
+                basis = "load-balanced fallback"
+            audit(db, current_employee, "REVIEWER_ASSIGNED", task_id=task.id,
+                  reviewer_id=reviewer.id, reviewer_name=reviewer.full_name, basis=basis)
+        task.reviewer = reviewer
 
     task.status = requested
     extra = {}

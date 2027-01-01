@@ -65,8 +65,10 @@ def test_completion_releases_once_and_audits_real_changes(portal):
         assert response.json()["assigned_employee"]["current_workload_minutes"] == workload
     assert client.get("/employees").json()[1]["current_workload_minutes"] == 69.3
     logs = client.get("/audit-logs").json()
-    assert [log["actor"] for log in logs] == ["admin", "worker", "worker"]
-    assert all(log["event_type"] == "TASK_STATUS_CHANGED" for log in logs)
+    assert [log["actor"] for log in logs] == ["admin", "worker", "worker", "worker"]
+    assert [log["event_type"] for log in logs] == [
+        "TASK_STATUS_CHANGED", "TASK_STATUS_CHANGED", "REVIEWER_ASSIGNED", "TASK_STATUS_CHANGED",
+    ]
     assert json.loads(logs[0]["details"]) == {
         "task_id": 1, "assigned_employee_id": 2,
         "old_status": "in_review", "new_status": "completed",
