@@ -224,11 +224,16 @@ def reassign(task_id: int, payload: schema.Reassignment, actor: Admin, db: DB):
     target.current_workload_minutes += needed
     task.reviewer = None
     task.assigned_employee = target
-    if task.status in ("backlog", "unassigned"):
+    reset = {}
+    if task.status == "in_review":
+        reset = {"old_status": task.status, "new_status": "assigned"}
+        task.started_at = None
+        task.status = "assigned"
+    elif task.status in ("backlog", "unassigned"):
         task.status = "assigned"
     task.assignment_reason = "Manual override: " + payload.reason
     audit(db, actor, "TASK_REASSIGNED", task_id=task_id, previous_employee_id=previous,
-          assigned_employee_id=target.id, reason=payload.reason)
+          assigned_employee_id=target.id, reason=payload.reason, **reset)
     return finish_task(db, task)
 
 

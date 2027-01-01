@@ -1,6 +1,7 @@
 """Workflow integration tests. The portal fixture supplies a private SQLite database."""
 import json
 from datetime import datetime, timedelta, timezone
+from decimal import Decimal
 from types import SimpleNamespace
 from unittest.mock import Mock
 
@@ -294,6 +295,55 @@ def test_review_cleared_on_ownership_change(peers, action):
         assert client.post(f"/sprints/{sid}/complete").is_success
     task = next(t for t in client.get("/tasks").json() if t["id"] == 1)
     assert task["reviewer_id"] is task["reviewer"] is None
+
+
+@pytest.mark.parametrize("target", [1, 3], ids=["previous-reviewer", "third-party"])
+def test_review_handoff_restarts_execution(peers, target):
+    from backend.app.models import Employee, Task
+
+    client, sessions = peers
+    with sessions.begin() as db:
+        db.get(Task, 1).estimated_minutes = 133.45
+        db.get(Employee, 2).current_workload_minutes = Decimal("150.00")
+    submit_for_review(client, 1)
+    with sessions() as db:
+        original = db.get(Task, 1)
+        assert original.reviewer_id == 1 and original.started_at is not None
+
+    result = client.patch("/tasks/1/reassign", json={"employee_id": target, "reason": "Handoff"})
+    assert result.status_code == 200
+    task = result.json()
+    assert task["assigned_employee"]["id"] == target
+    assert task["status"] == "assigned"
+    assert task["reviewer_id"] is task["started_at"] is None
+    with sessions() as db:
+        assert db.get(Employee, 2).current_workload_minutes == Decimal("16.55")
+        assert db.get(Employee, target).current_workload_minutes == Decimal("133.45")
+    event, = [e for e in client.get("/tasks/1/activity").json() if e["event_type"] == "TASK_REASSIGNED"]
+    details = json.loads(event["details"])
+    assert (details["old_status"], details["new_status"]) == ("in_review", "assigned")
+
+    submit_for_review(client, 1, task["assigned_employee"]["username"])
+    review = next(t for t in client.get("/tasks").json() if t["id"] == 1)
+    assert review["started_at"] and review["reviewer_id"] not in (None, target)
+    result = client.patch("/tasks/1/status", headers=worker_headers(review["reviewer"]["username"]),
+                          json={"status": "completed"})
+    assert result.status_code == 200 and result.json()["status"] == "completed"
+    with sessions() as db:
+        assert db.get(Employee, target).current_workload_minutes == Decimal("0.00")
+
+
+def test_same_owner_preserves_pending_review(peers):
+    client, _ = peers
+    submit_for_review(client, 1)
+    before = next(t for t in client.get("/tasks").json() if t["id"] == 1)
+    assert before["status"] == "in_review" and before["reviewer_id"] == 1 and before["started_at"]
+    loads = workload(client)
+    events = client.get("/tasks/1/activity").json()
+    result = client.patch("/tasks/1/reassign", json={"employee_id": 2, "reason": "Same owner"})
+    assert result.status_code == 200 and result.json() == before
+    assert workload(client) == loads
+    assert client.get("/tasks/1/activity").json() == events
 
 
 def test_peer_collaboration_and_inbox(peers):
