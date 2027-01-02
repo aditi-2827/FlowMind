@@ -4,17 +4,17 @@ from collections import Counter, defaultdict
 from datetime import datetime, timedelta, timezone
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException
-from sqlalchemy.orm import Session, joinedload
+from fastapi import APIRouter, Depends, HTTPException, Query
+from sqlalchemy.orm import Session, joinedload, selectinload
 
 from .. import schemas as schema
 from ..auth import get_current_employee, require_admin
 from ..database import get_db
 from ..precision import round_half_up
-from ..models import AuditLog, Employee, Space, Sprint, Task, TaskComment, utc_now
-from ..services.n8n_service import trigger_task_webhook
+from ..models import AuditLog, Employee, Space, Sprint, Task, TaskComment, WebhookDelivery, utc_now
+from ..services.n8n_service import build_task_webhook_payload, dispatch_after_commit, with_delivery_status
 from .tasks import (
-    _task_out, as_utc, audit, check_space, locked_staff, release, route_task,
+    _task_out, as_utc, audit, check_space, finish_task, locked_staff, release, route_task,
     sprint_for_write, task_access, visible_tasks,
 )
 
@@ -25,11 +25,18 @@ DB = Annotated[Session, Depends(get_db)]
 ACTIVE = {"assigned", "in_progress", "in_review"}
 
 
-def finish_task(db, task):
-    db.flush()
-    result = _task_out(task)
-    db.commit()
-    return result
+@router.get("/automations/deliveries", response_model=list[schema.DeliveryOut])
+def deliveries(actor: Admin, db: DB, task_id: int | None = Query(None, ge=1),
+               event_type: str | None = Query(None, min_length=1, max_length=64),
+               status: schema.DeliveryStatus | None = None, limit: int = Query(50, ge=1, le=200)):
+    query = db.query(WebhookDelivery)
+    if task_id is not None:
+        query = query.filter_by(task_id=task_id)
+    if event_type is not None:
+        query = query.filter_by(event_type=event_type)
+    if status is not None:
+        query = query.filter_by(status=status)
+    return query.order_by(WebhookDelivery.created_at.desc(), WebhookDelivery.id.desc()).limit(limit).all()
 
 
 @router.get("/spaces", response_model=list[schema.SpaceOut])
@@ -148,7 +155,8 @@ def start_sprint(sprint_id: int, actor: Admin, db: DB):
     if sprint.end_date and as_utc(sprint.end_date) <= as_utc(sprint.start_date):
         raise HTTPException(400, "End date must follow start date")
     sprint.status = "active"
-    tasks = db.query(Task).filter(Task.sprint_id == sprint_id).order_by(Task.id).with_for_update().all()
+    tasks = (db.query(Task).options(selectinload(Task.space)).filter(Task.sprint_id == sprint_id)
+             .order_by(Task.id).with_for_update().all())
     pending = [t for t in tasks if t.status in ("backlog", "unassigned")]
     priority = {"Critical": 0, "Moderate": 1, "Basic": 2}
     pending.sort(key=lambda t: priority[t.predicted_tier])
@@ -159,10 +167,10 @@ def start_sprint(sprint_id: int, actor: Admin, db: DB):
     audit(db, actor, "SPRINT_STARTED", sprint_id=sprint_id, assigned_count=assigned, escalated_count=escalated)
     db.flush()
     summary = sprint_out(sprint, tasks)
-    results = [_task_out(t).model_dump() for t in pending]
+    results = [_task_out(t) for t in pending]
     db.commit()
-    for result, hook in zip(results, hooks):
-        result["n8n_triggered"] = trigger_task_webhook(hook)
+    dispatch_after_commit(db, hooks)
+    with_delivery_status(db, results)
     return dict(sprint=summary, assigned_count=assigned, escalated_count=escalated, tasks=results)
 
 
@@ -195,11 +203,13 @@ def blocker(task_id: int, payload: schema.BlockerUpdate, actor: User, db: DB):
     reason = (payload.blocker_reason or "").strip()
     if payload.is_blocked and (not reason or task.status == "completed"):
         raise HTTPException(400, "Blocking requires an unfinished task and a reason")
+    newly_blocked = payload.is_blocked and not task.is_blocked
     task.is_blocked = payload.is_blocked
     task.blocker_reason = reason if payload.is_blocked else None
     audit(db, actor, "TASK_BLOCKED" if task.is_blocked else "TASK_UNBLOCKED",
           task_id=task_id, blocker_reason=task.blocker_reason)
-    return finish_task(db, task)
+    webhook = build_task_webhook_payload(task, actor, "TASK_BLOCKED") if newly_blocked else None
+    return finish_task(db, task, webhook)
 
 
 @router.patch("/tasks/{task_id}/reassign", response_model=schema.TaskOut)

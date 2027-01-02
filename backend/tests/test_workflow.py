@@ -13,7 +13,8 @@ from backend.tests.test_portal import portal, submit_for_review, worker_headers
 @pytest.fixture
 def workflow(portal, monkeypatch):
     from backend.app.models import Employee, Space, Task
-    from backend.app.routers import tasks, workflow
+    from backend.app.routers import tasks
+    from backend.app.services import n8n_service
 
     client, sessions, _ = portal
     with sessions.begin() as db:
@@ -31,11 +32,10 @@ def workflow(portal, monkeypatch):
     def estimate(title, description):
         return SimpleNamespace(estimated_minutes=200, suggested_deadline_utc=datetime.now(timezone.utc) + timedelta(hours=3))
 
-    hook = Mock(return_value=True)
+    hook = Mock(wraps=n8n_service._send)
     monkeypatch.setattr(tasks, "classify_task", classify)
     monkeypatch.setattr(tasks, "estimate_task_duration", estimate)
-    monkeypatch.setattr(tasks, "trigger_task_webhook", hook)
-    monkeypatch.setattr(workflow, "trigger_task_webhook", hook)
+    monkeypatch.setattr(n8n_service, "_send", hook)
     return client, sessions, hook
 
 
@@ -429,7 +429,8 @@ def test_sprint_priority_capacity_and_rollover(workflow):
     result = client.post(url + "/start").json()
     assert result["assigned_count"] == result["escalated_count"] == 1
     assert [t["id"] for t in result["tasks"]] == [high["id"], low["id"]]
-    assert [call.args[0]["event"] for call in hook.call_args_list] == ["TASK_ASSIGNED", "TASK_ESCALATED"]
+    assert sorted(call.args[0]["event"] for call in hook.call_args_list) == ["TASK_ASSIGNED", "TASK_ESCALATED"]
+    assert [t["n8n_last_event"] for t in result["tasks"]] == ["TASK_ASSIGNED", "TASK_ESCALATED"]
     assert workload(client) == [0, 300]
     assert client.post(url + "/start").status_code == 400
     second = client.post("/sprints", json={"name": "Second"}).json()

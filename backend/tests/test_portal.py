@@ -15,6 +15,8 @@ from sqlalchemy.pool import StaticPool
 def portal(monkeypatch):
     # main creates tables on import. Isolate that operation as well as request sessions.
     monkeypatch.setenv("DATABASE_URL", "sqlite://")
+    monkeypatch.setenv("N8N_WEBHOOK_URL", "")
+    monkeypatch.setenv("N8N_WEBHOOK_SECRET", "")
     monkeypatch.setenv("SECRET_KEY", "isolated-portal-tests-only-0123456789")
     from backend.app.auth import create_access_token
     from backend.app.database import Base, get_db

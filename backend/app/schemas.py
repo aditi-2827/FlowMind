@@ -58,6 +58,25 @@ class AssignedEmployeeSummary(BaseModel):
     daily_capacity_minutes: int
 
 
+DeliveryStatus = Literal["delivered", "failed", "skipped"]
+
+
+class DeliveryOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: int
+    event_id: str
+    task_id: int | None
+    event_type: str
+    target_url: str
+    status: DeliveryStatus
+    http_status: int | None
+    attempts: int
+    latency_ms: int | None
+    error_message: str | None
+    created_at: datetime
+
+
 class TaskOut(BaseModel):
     model_config = ConfigDict(from_attributes=True)
 
@@ -84,6 +103,9 @@ class TaskOut(BaseModel):
     started_at: datetime | None = None
     completed_at: datetime | None = None
     actual_minutes: float | None = None
+    n8n_triggered: bool = False
+    n8n_last_event: str | None = None
+    n8n_last_status: DeliveryStatus | None = None
 
 
 class AvailableTask(TaskOut):
@@ -92,7 +114,7 @@ class AvailableTask(TaskOut):
 
 
 class TaskCreateAssignResponse(TaskOut):
-    n8n_triggered: bool = False
+    pass
 
 
 class EmployeeOut(AssignedEmployeeSummary):

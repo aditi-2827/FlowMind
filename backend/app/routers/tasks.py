@@ -15,7 +15,7 @@ from ..schemas import (
 from ..services.assignment_service import (
     TASK_RANK, matches_domain, review_domains, select_best_employee, select_peer_reviewer, task_domains,
 )
-from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook
+from ..services.n8n_service import build_task_webhook_payload, trigger_task_webhook, with_delivery_status
 from ..services.ml_service import (
     ClassifierUnavailable, DurationUnavailable, classify_task, estimate_task_duration,
 )
@@ -125,6 +125,15 @@ def release(task, employee):
     employee.current_workload_minutes = max(round_half_up(0), employee.current_workload_minutes - round_half_up(task.estimated_minutes))
 
 
+def finish_task(db, task, webhook=None):
+    db.flush()
+    result = _task_out(task)
+    db.commit()
+    if webhook:
+        trigger_task_webhook(webhook, db=db)
+    return with_delivery_status(db, [result])[0]
+
+
 def route_task(db, actor, task, staff):
     winner, reason = select_best_employee(staff, task.predicted_tier, task.estimated_minutes, task.category)
     task.assigned_employee = winner
@@ -132,11 +141,12 @@ def route_task(db, actor, task, staff):
     task.assignment_reason = reason
     if winner:
         winner.current_workload_minutes += round_half_up(task.estimated_minutes)
-    audit(db, actor, "TASK_ASSIGNED" if winner else "TASK_ESCALATED",
+    event = "TASK_ASSIGNED" if winner else "TASK_ESCALATED"
+    audit(db, actor, event,
           task_id=task.id, title=task.title, predicted_tier=task.predicted_tier,
           estimated_minutes=task.estimated_minutes, assigned_employee_id=winner.id if winner else None,
           assignment_reason=reason)
-    return build_task_webhook_payload(task, winner)
+    return build_task_webhook_payload(task, actor, event)
 
 
 def sprint_for_write(db, sprint_id):
@@ -214,10 +224,7 @@ def create_and_assign(
     """Persist the task, workload change and audit event before notifying n8n."""
     task = intake(db, payload, True)
     webhook = route_task(db, current_employee, task, locked_staff(db))
-    db.flush()
-    result = _task_out(task)
-    db.commit()
-    return TaskCreateAssignResponse(**result.model_dump(), n8n_triggered=trigger_task_webhook(webhook))
+    return finish_task(db, task, webhook)
 
 
 @router.get("", response_model=list[TaskOut])
@@ -235,7 +242,7 @@ def list_tasks(
     if backlog_only:
         query = query.filter(Task.status == "backlog")
     tasks = query.order_by(Task.created_at.desc()).all()
-    return [_task_out(task) for task in tasks]
+    return with_delivery_status(db, [_task_out(task) for task in tasks])
 
 
 @router.get("/available", response_model=list[AvailableTask])
@@ -258,7 +265,7 @@ def available_tasks(
         )
         for task, categories in rows
     ]
-    return sorted(queue, key=lambda t: (
+    return sorted(with_delivery_status(db, queue), key=lambda t: (
         not t.domain_match, -TASK_RANK.get(t.predicted_tier.casefold(), -1), t.created_at, t.id,
     ))
 
@@ -296,10 +303,7 @@ def claim_task(
           assigned_employee_id=employee.id, estimated_minutes=float(needed),
           daily_capacity_minutes=employee.daily_capacity_minutes,
           remaining_before=float(remaining), remaining_after=float(remaining - needed))
-    db.flush()
-    result = _task_out(task)
-    db.commit()
-    return result
+    return finish_task(db, task, build_task_webhook_payload(task, employee, "TASK_CLAIMED"))
 
 
 STATUS_TRANSITIONS = {
@@ -341,13 +345,13 @@ def update_task_status(
             raise HTTPException(403, f"Only the assigned peer reviewer can {action} this task.")
     elif is_reviewer and previous == requested == "completed":
         # A retried approval must not release the reservation again.
-        return _task_out(task)
+        return with_delivery_status(db, [_task_out(task)])[0]
     elif not admin and not owner:
         raise HTTPException(403, "Task is not assigned to you")
     if requested not in STATUS_TRANSITIONS:
         raise HTTPException(400, "Invalid status")
     if previous == requested:
-        return _task_out(task)
+        return with_delivery_status(db, [_task_out(task)])[0]
     if requested not in STATUS_TRANSITIONS.get(previous, set()) or task.assigned_employee_id is None:
         raise HTTPException(400, f"Cannot change task status from {previous} to {requested}")
 
@@ -392,7 +396,9 @@ def update_task_status(
     audit(db, current_employee, "TASK_STATUS_CHANGED", task_id=task.id,
           assigned_employee_id=task.assigned_employee_id, old_status=previous,
           new_status=requested, **extra)
-    db.flush()
-    result = _task_out(task)
-    db.commit()
-    return result
+    webhook = None
+    if previous == "in_progress" and requested == "in_review" and task.reviewer:
+        webhook = build_task_webhook_payload(task, current_employee, "PEER_REVIEW_REQUESTED")
+    elif previous == "in_review" and requested == "in_progress":
+        webhook = build_task_webhook_payload(task, current_employee, "TASK_CHANGES_REQUESTED", payload.note)
+    return finish_task(db, task, webhook)

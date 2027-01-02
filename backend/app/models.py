@@ -107,8 +107,32 @@ class Task(Base):
         .correlate_except(TaskComment).scalar_subquery()
     )
 
+    space = relationship("Space")
+    sprint = relationship("Sprint")
     assigned_employee = relationship("Employee", foreign_keys=[assigned_employee_id])
     reviewer = relationship("Employee", foreign_keys=[reviewer_id])
+
+
+class WebhookDelivery(Base):
+    __tablename__ = "webhook_deliveries"
+    __table_args__ = (
+        CheckConstraint("status IN ('delivered', 'failed', 'skipped')", name="ck_webhook_delivery_status"),
+        CheckConstraint("attempts >= 1", name="ck_webhook_delivery_attempts"),
+    )
+
+    id = Column(Integer, primary_key=True)
+    event_id = Column(String(36), nullable=False, index=True)
+    task_id = Column(Integer, ForeignKey("tasks.id", ondelete="SET NULL"), index=True)
+    event_type = Column(String(64), nullable=False, index=True)
+    target_url = Column(String(512), nullable=False)
+    status = Column(String(20), nullable=False)
+    http_status = Column(Integer)
+    attempts = Column(Integer, nullable=False, default=1, server_default="1")
+    latency_ms = Column(Integer)
+    error_message = Column(String(500))
+    created_at = Column(DateTime(timezone=True), default=utc_now, server_default=func.now(),
+                        nullable=False, index=True)
+
 
 class AuditLog(Base):
     __tablename__ = "audit_logs"
